@@ -1,4 +1,5 @@
 import { apiGet } from '@/lib/api/api-client';
+import { getImageUrl } from '@/lib/helper';
 
 export interface WebBanner {
   _id: string;
@@ -16,8 +17,20 @@ interface BannerApiResponse {
   data: WebBanner[];
 }
 
-export async function fetchWebBanners(): Promise<WebBanner[]> {
-  const response = await apiGet<BannerApiResponse>('/banners/web');
+export async function fetchWebBanners(signal?: AbortSignal): Promise<WebBanner[]> {
+  try {
+    const response = await apiGet<BannerApiResponse>('banners/web', {
+      signal,
+      params: { page: 1, limit: 20 },
+    });
 
-  return [...(response?.data ?? [])].sort((a, b) => a.sequence - b.sequence);
+    return [...(response?.data ?? [])]
+      .map((banner) => ({
+        ...banner,
+        image: getImageUrl(banner.image),
+      }))
+      .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+  } catch {
+    return [];
+  }
 }

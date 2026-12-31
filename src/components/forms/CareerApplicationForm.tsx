@@ -4,7 +4,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Briefcase, CheckCircle2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { submitCareerApplication } from '@/lib/services/career.service';
 import { careerApplicationSchema, type CareerApplicationInput } from '@/lib/validation';
+
+interface CareerApplicationFormProps {
+  selectedRoleTitle?: string;
+  roleOptions?: string[];
+}
 
 const DEFAULT_OPEN_ROLES = [
   'Certified Trek Leader (BMC / AMC)',
@@ -13,11 +19,6 @@ const DEFAULT_OPEN_ROLES = [
   'Operations & Logistics Coordinator (Dehradun / Noida / Kolkata)',
   'Outdoor Visual Storyteller / Expedition Photographer',
 ];
-
-interface CareerApplicationFormProps {
-  selectedRoleTitle?: string;
-  roleOptions?: string[];
-}
 
 export function CareerApplicationForm({
   selectedRoleTitle,
@@ -57,16 +58,7 @@ export function CareerApplicationForm({
   const onSubmit = async (values: CareerApplicationInput) => {
     setError(null);
     try {
-      const res = await fetch('/api/careers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      const data = (await res.json()) as { error?: string; applicationId?: string };
-      if (!res.ok) {
-        setError(data.error || 'Could not submit application');
-        return;
-      }
+      const data = await submitCareerApplication(values);
       setAppId(data.applicationId || 'RECEIVED');
       reset({
         roleTitle: selectedRoleTitle || availableRoles[0] || '',
@@ -78,8 +70,12 @@ export function CareerApplicationForm({
         experienceSummary: '',
         website: '',
       });
-    } catch {
-      setError('Network error submitting application.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to submit application right now. Please email your CV to info@universalcamper.org.'
+      );
     }
   };
 

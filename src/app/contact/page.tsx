@@ -1,7 +1,7 @@
 import { Clock, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { PageBanner } from '@/components/common/PageBanner';
 import { EnquiryForm } from '@/components/forms/EnquiryForm';
-import { getCompanyInfo } from '@/lib/repositories/company.repository';
+import { getCompanyInfo } from '@/lib/config/site';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata = buildPageMetadata({

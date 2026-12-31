@@ -2,15 +2,16 @@ import type { MetadataRoute } from 'next';
 import { getSiteUrl } from '@/lib/seo';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = getSiteUrl().replace(/\/$/, '');
+  const baseUrl = getSiteUrl();
   return {
     rules: [
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/api/', '/account', '/login'],
+        disallow: ['/account', '/login', '/register', '/cart', '/booking'],
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,
+    host: baseUrl,
   };
 }

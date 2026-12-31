@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiDelete } from '@/lib/api/api-client';
+import { apiDelete, apiGet, apiPost, buildAuthHeaders } from '@/lib/api/api-client';
 import type { Trek } from '@/types/domain';
 
 export const GUEST_WISHLIST_STORAGE_KEY = 'uc_guest_wishlist';
@@ -8,56 +8,44 @@ export interface WishlistItem {
   _id: string;
   trekId: string | Trek;
   status?: boolean;
+  addedAt?: string;
 }
 
 export interface ToggleWishlistPayload {
   trekId: string;
   status: boolean;
-  /** Used when saving to localStorage for logged-out users. */
   trek?: Trek;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Auth Header Helper                                                         */
-/* -------------------------------------------------------------------------- */
-
-function buildAuthHeaders(token?: string | null): HeadersInit | undefined {
-  if (!token) {
-    return undefined;
-  }
-
-  return {
-    Authorization: `Bearer ${token}`,
-  };
+export interface PaginatedWishlistResponse {
+  items: WishlistItem[];
+  total: number;
+  page: number;
+  limit: number;
+  hasNextPage: boolean;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Guest (localStorage) Wishlist Helpers                                      */
-/* -------------------------------------------------------------------------- */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 export function isLocalWishlistId(wishlistId: string): boolean {
   return wishlistId.startsWith(LOCAL_WISHLIST_PREFIX);
 }
 
-export function readGuestWishlist(): WishlistItem[] {
-  if (typeof window === 'undefined') {
-    return [];
-  }
+/* -------------------------------------------------------------------------- */
+/* Guest Wishlist (localStorage) — Flipkart-style instant save without login  */
+/* -------------------------------------------------------------------------- */
 
+export function readGuestWishlist(): WishlistItem[] {
+  if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(GUEST_WISHLIST_STORAGE_KEY);
-    if (!raw) {
-      return [];
-    }
-
+    if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
+    if (!Array.isArray(parsed)) return [];
     return parsed.filter(isRecord).filter((item) => {
-      const id = item._id;
-      return typeof id === 'string' && item.trekId !== undefined;
+      return typeof item._id === 'string' && item.trekId !== undefined;
     }) as unknown as WishlistItem[];
   } catch {
     return [];
@@ -65,22 +53,16 @@ export function readGuestWishlist(): WishlistItem[] {
 }
 
 function writeGuestWishlist(items: WishlistItem[]): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
+  if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(GUEST_WISHLIST_STORAGE_KEY, JSON.stringify(items));
   } catch {
-    // Ignore storage quota or private browsing errors.
+    // Ignore storage errors (private mode / quota).
   }
 }
 
 export function clearGuestWishlist(): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
+  if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(GUEST_WISHLIST_STORAGE_KEY);
   } catch {
@@ -101,6 +83,7 @@ export function toggleGuestWishlist(payload: ToggleWishlistPayload): WishlistIte
     _id: `${LOCAL_WISHLIST_PREFIX}${payload.trekId}`,
     trekId: payload.trek ?? payload.trekId,
     status: true,
+    addedAt: new Date().toISOString(),
   };
 
   const next = [nextItem, ...filtered];
@@ -115,38 +98,38 @@ export function removeGuestWishlistItem(wishlistId: string): WishlistItem[] {
   return next;
 }
 
-/**
- * Syncs any treks saved in localStorage while logged out to the authenticated
- * user's server wishlist, then clears localStorage on success.
- */
-export async function syncGuestWishlistToServer(token: string): Promise<void> {
-  if (!token) {
-    return;
-  }
+/* -------------------------------------------------------------------------- */
+/* Guest -> Server Sync on Login (batch array per Swagger contract)           */
+/* -------------------------------------------------------------------------- */
 
+export async function syncGuestWishlistToServer(token: string): Promise<number> {
+  if (!token) return 0;
   const guestItems = readGuestWishlist();
-  if (guestItems.length === 0) {
-    return;
+  if (guestItems.length === 0) return 0;
+
+  const payload = guestItems
+    .map((item) => getWishlistTrekId(item))
+    .filter(Boolean)
+    .map((trekId) => ({ trekId, status: true }));
+
+  if (payload.length === 0) {
+    clearGuestWishlist();
+    return 0;
   }
 
-  const headers = buildAuthHeaders(token);
-  const results = await Promise.allSettled(
-    guestItems
-      .map((item) => getWishlistTrekId(item))
-      .filter(Boolean)
-      .map((trekId) => apiPost<unknown>('/wishlists/toggle', { trekId, status: true }, { headers }))
-  );
-
-  const failedItems = guestItems.filter((_, index) => results[index]?.status === 'rejected');
-  if (failedItems.length === 0) {
+  try {
+    await apiPost<unknown>('wishlists/toggle', payload, {
+      headers: buildAuthHeaders(token),
+    });
     clearGuestWishlist();
-  } else {
-    writeGuestWishlist(failedItems);
+    return payload.length;
+  } catch {
+    return 0;
   }
 }
 
 /* -------------------------------------------------------------------------- */
-/* Unified Wishlist API (with token -> backend, without token -> localStorage)*/
+/* Live API + Guest Unified Wishlist Functions                                */
 /* -------------------------------------------------------------------------- */
 
 export async function fetchWishlist(token?: string | null): Promise<WishlistItem[]> {
@@ -154,13 +137,54 @@ export async function fetchWishlist(token?: string | null): Promise<WishlistItem
     return readGuestWishlist();
   }
 
-  const response = await apiGet<unknown>('/wishlists', {
+  const response = await apiGet<unknown>('wishlists', {
+    params: { page: 1, limit: 100, status: true },
     headers: buildAuthHeaders(token),
   });
 
   return extractWishlistItems(response);
 }
 
+export async function fetchWishlistPaginated(
+  params: { page: number; limit: number },
+  token?: string | null
+): Promise<PaginatedWishlistResponse> {
+  if (!token) {
+    const all = readGuestWishlist();
+    const start = (params.page - 1) * params.limit;
+    const items = all.slice(start, start + params.limit);
+    return {
+      items,
+      total: all.length,
+      page: params.page,
+      limit: params.limit,
+      hasNextPage: start + items.length < all.length,
+    };
+  }
+
+  const response = await apiGet<unknown>('wishlists', {
+    params: { page: params.page, limit: params.limit, status: true },
+    headers: buildAuthHeaders(token),
+  });
+
+  const items = extractWishlistItems(response);
+  const root = isRecord(response) ? response : {};
+  const data = isRecord(root.data) ? root.data : root;
+  const total = Number(root.count ?? data.total ?? items.length);
+  const hasNextPage = params.page * params.limit < total;
+
+  return {
+    items,
+    total,
+    page: params.page,
+    limit: params.limit,
+    hasNextPage,
+  };
+}
+
+/**
+ * Per Swagger spec, POST /wishlists/toggle accepts an array of { trekId, status }.
+ */
 export async function toggleWishlist(
   payload: ToggleWishlistPayload,
   token?: string | null
@@ -170,14 +194,9 @@ export async function toggleWishlist(
   }
 
   return apiPost<unknown>(
-    '/wishlists/toggle',
-    {
-      trekId: payload.trekId,
-      status: payload.status,
-    },
-    {
-      headers: buildAuthHeaders(token),
-    }
+    'wishlists/toggle',
+    [{ trekId: payload.trekId, status: payload.status }],
+    { headers: buildAuthHeaders(token) }
   );
 }
 
@@ -189,48 +208,31 @@ export async function deleteWishlistItem(
     return removeGuestWishlistItem(wishlistId);
   }
 
-  return apiDelete<unknown>(`/wishlists/${wishlistId}`, {
+  return apiDelete<unknown>(`wishlists/${encodeURIComponent(wishlistId)}`, {
     headers: buildAuthHeaders(token),
   });
-}
-
-/* -------------------------------------------------------------------------- */
-/* Response Helpers                                                           */
-/* -------------------------------------------------------------------------- */
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function extractWishlistItems(response: unknown): WishlistItem[] {
   let current: unknown = response;
 
-  // Supports common response structures:
-  // [] | { data: [] } | { data: { items: [] } } | { items: [] }
   for (let i = 0; i < 4; i += 1) {
     if (Array.isArray(current)) {
       return current.filter(isRecord) as unknown as WishlistItem[];
     }
-
-    if (!isRecord(current)) {
-      return [];
-    }
-
+    if (!isRecord(current)) return [];
     if (Array.isArray(current.items)) {
       current = current.items;
       continue;
     }
-
     if (Array.isArray(current.results)) {
       current = current.results;
       continue;
     }
-
     if (current.data !== undefined) {
       current = current.data;
       continue;
     }
-
     return [];
   }
 
@@ -238,31 +240,16 @@ export function extractWishlistItems(response: unknown): WishlistItem[] {
 }
 
 export function getWishlistTrekId(item: WishlistItem): string {
-  if (typeof item.trekId === 'string') {
-    return item.trekId;
-  }
-
+  if (typeof item.trekId === 'string') return item.trekId;
   if (isRecord(item.trekId)) {
     const id = item.trekId._id ?? item.trekId.id;
-
     return typeof id === 'string' ? id : '';
   }
-
   return '';
 }
 
 export function getWishlistTrek(item: WishlistItem): Trek | null {
-  if (!isRecord(item.trekId)) {
-    return null;
-  }
-
-  // API is expected to populate trekId with trek details;
-  // guest localStorage items store the Trek object directly.
-  const trek = item.trekId;
-
-  if (typeof trek._id !== 'string') {
-    return null;
-  }
-
-  return trek as unknown as Trek;
+  if (!isRecord(item.trekId)) return null;
+  if (typeof item.trekId._id !== 'string') return null;
+  return item.trekId as unknown as Trek;
 }

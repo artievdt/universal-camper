@@ -28,15 +28,17 @@ interface BlogDetailClientProps {
 
 export function BlogDetailClient({ slug, initialArticle, relatedTreks }: BlogDetailClientProps) {
   const {
-    data: article,
+    data: fetchedArticle,
     isFetching,
     isError,
-  } = useQuery<BlogArticle>({
+  } = useQuery<BlogArticle | null>({
     queryKey: ['blog-detail', slug],
     queryFn: () => fetchBlogBySlug(slug),
     initialData: initialArticle,
     placeholderData: (prev) => prev,
   });
+
+  const article = fetchedArticle ?? initialArticle;
 
   const formattedDate = new Date(`${article.publishedDate}T00:00:00`).toLocaleDateString('en-IN', {
     day: 'numeric',

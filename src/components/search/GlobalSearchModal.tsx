@@ -3,8 +3,9 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, BookOpen, Compass, Mountain, Search, X } from 'lucide-react';
+import { ArrowRight, Compass, Mountain, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildTrekHref, formatDifficultyLabel } from '@/lib/helper';
 import { formatInr } from '@/lib/pricing';
 import { fetchGlobalSearch, type GlobalSearchResponse } from '@/lib/services/trek.service';
 
@@ -12,6 +13,8 @@ interface GlobalSearchModalProps {
   open: boolean;
   onClose: () => void;
 }
+
+const FALLBACK_IMG = '/images/generated/hero_himalayan_expedition_1796889133929.jpg';
 
 export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
   const router = useRouter();
@@ -45,9 +48,11 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
   const flatLinks = useMemo(() => {
     if (!data) return [];
     return [
-      ...data.treks.map((t) => ({ href: `/treks/${t.slug}`, label: t.name })),
+      ...data.treks.map((t) => ({
+        href: buildTrekHref({ slug: t.slug, _id: t._id }),
+        label: t.name,
+      })),
       ...data.categories.map((c) => ({ href: c.href, label: c.label })),
-      ...data.blogs.map((b) => ({ href: `/blogs/${b.slug}`, label: b.title })),
     ];
   }, [data]);
 
@@ -88,13 +93,13 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 border-b border-border px-4 py-3.5">
-          <Search className="h-5 w-5 text-primary" />
+          <Search className="h-5 w-5 shrink-0 text-primary" />
           <input
             ref={inputRef}
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search treks, months, regions (e.g. Kedarkantha, Nepal, January)..."
+            placeholder="Search treks, months, regions (e.g. Hampta, Himachal, Winter)..."
             className="w-full bg-transparent text-sm text-ink placeholder:text-ink-muted focus:outline-none sm:text-base"
           />
           <button
@@ -110,49 +115,66 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
         <div className="max-h-[65vh] overflow-y-auto p-4">
           {isFetching && (
             <p className="py-4 text-center text-xs text-ink-muted">
-              Searching Universal Camper catalog...
+              Searching live trek catalog...
             </p>
           )}
 
           {data && data.treks.length > 0 && (
             <div className="mb-5">
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Treks & Expeditions
+                Treks &amp; Expeditions
               </p>
-              <div className="space-y-1.5">
-                {data.treks.map((trek) => (
-                  <Link
-                    key={trek.slug}
-                    href={`/treks/${trek.slug}`}
-                    onClick={onClose}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-transparent px-3 py-2.5 transition hover:border-border hover:bg-surface-muted"
-                  >
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={trek.heroImage}
-                        alt={trek.name}
-                        className="h-11 w-14 rounded-lg object-cover"
-                      />
-                      <div>
-                        <p className="text-sm font-semibold text-ink">{trek.name}</p>
-                        <p className="text-xs text-ink-muted">
-                          {trek.region} · {trek.durationDays} Days · {trek.grade}
-                        </p>
+              <div className="space-y-1">
+                {data.treks.map((trek, idx) => {
+                  const href = buildTrekHref({ slug: trek.slug, _id: trek._id });
+                  const difficulty = formatDifficultyLabel(trek.grade);
+                  return (
+                    <Link
+                      key={trek._id || trek.slug}
+                      href={href}
+                      onClick={onClose}
+                      className={`flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 transition ${
+                        idx === activeIndex
+                          ? 'bg-surface-muted ring-1 ring-primary/30'
+                          : 'hover:bg-surface-muted'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="h-11 w-14 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
+                          <img
+                            src={trek.heroImage || FALLBACK_IMG}
+                            alt={trek.name}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = FALLBACK_IMG;
+                            }}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-ink">{trek.name}</p>
+                          <p className="truncate text-xs text-ink-muted">
+                            {trek.region}
+                            {trek.durationDays ? ` · ${trek.durationDays} Days` : ''}
+                            {difficulty ? ` · Difficulty: ${difficulty}` : ''}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                    <span className="text-xs font-semibold tabular-nums text-primary">
-                      {formatInr(trek.startingPriceInr)}
-                    </span>
-                  </Link>
-                ))}
+                      <span className="shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums text-primary">
+                        {trek.startingPriceInr ? formatInr(trek.startingPriceInr) : 'Request Price'}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           )}
 
           {data && data.categories.length > 0 && (
-            <div className="mb-5">
+            <div className="mb-3">
               <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Browse Categories
+                Browse by Difficulty, Season &amp; Region
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 {data.categories.map((cat) => (
@@ -162,35 +184,14 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                     onClick={onClose}
                     className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2.5 transition hover:border-primary/40 hover:bg-surface-muted"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Compass className="h-4 w-4 text-primary" />
-                      <div>
-                        <p className="text-xs font-semibold text-ink">{cat.label}</p>
-                        <p className="text-[11px] text-ink-muted">{cat.subtitle}</p>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Compass className="h-4 w-4 shrink-0 text-primary" />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-ink">{cat.label}</p>
+                        <p className="truncate text-[11px] text-ink-muted">{cat.subtitle}</p>
                       </div>
                     </div>
-                    <ArrowRight className="h-3.5 w-3.5 text-ink-muted" />
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {data && data.blogs.length > 0 && (
-            <div>
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                Guides & Field Notes
-              </p>
-              <div className="space-y-1.5">
-                {data.blogs.map((blog) => (
-                  <Link
-                    key={blog.slug}
-                    href={`/blogs/${blog.slug}`}
-                    onClick={onClose}
-                    className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink transition hover:bg-surface-muted"
-                  >
-                    <BookOpen className="h-4 w-4 shrink-0 text-primary" />
-                    <span className="line-clamp-1 font-medium">{blog.title}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
                   </Link>
                 ))}
               </div>
@@ -198,27 +199,27 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
           )}
 
           {data &&
+            !isFetching &&
             debouncedQuery &&
             data.treks.length === 0 &&
-            data.categories.length === 0 &&
-            data.blogs.length === 0 && (
+            data.categories.length === 0 && (
               <div className="py-8 text-center">
                 <Mountain className="mx-auto h-7 w-7 text-ink-muted" />
                 <p className="mt-2 text-sm font-medium text-ink">
                   No direct match for &ldquo;{debouncedQuery}&rdquo;
                 </p>
                 <Link
-                  href={`/treks?q=${encodeURIComponent(debouncedQuery)}`}
+                  href={`/treks?search=${encodeURIComponent(debouncedQuery)}`}
                   onClick={onClose}
                   className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
                 >
-                  Open full catalog search <ArrowRight className="h-3.5 w-3.5" />
+                  Search full trek catalog <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
             )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-border bg-surface-muted/60 px-4 py-2.5 text-[11px] text-ink-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-muted/60 px-4 py-2.5 text-[11px] text-ink-muted">
           <span>Use ↑ ↓ keys and Enter to open · Esc to close</span>
           <Link
             href="/suggest-trek"

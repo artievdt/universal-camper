@@ -1,816 +1,584 @@
 'use client';
 
-import { useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
-
-import { useRouter, useSearchParams } from 'next/navigation';
-
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useMemo, useState } from 'react';
 import {
-  Calendar,
-  Clock,
-  Compass,
-  Gauge,
-  MapPin,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-  SunSnow,
-  X,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  CreditCard,
+  ShieldCheck,
+  ShoppingBag,
+  User,
 } from 'lucide-react';
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
-import { TrekCard } from '@/components/treks/TrekCard';
-import { CommonDropdown } from '@/components/common/CommonDropdown';
-import { PageLoader } from '../common/PageLoader';
-
+import { useAuth } from '@/components/providers/AuthProvider';
+import { useCart } from '@/components/providers/CartProvider';
+import { formatDifficultyLabel, getImageUrl } from '@/lib/helper';
+import { formatInr } from '@/lib/pricing';
 import {
-  TREK_MONTH_OPTIONS,
-  TREK_SEASON_OPTIONS,
-  TREK_GRADE_OPTIONS,
-  TREK_DURATION_OPTIONS,
-  TREK_SORT_OPTIONS,
-} from '@/lib/options';
+  createBooking,
+  readLocalBookings,
+  saveLocalBookings,
+} from '@/lib/services/booking.service';
+import type { BookingRecord, TravellerInput } from '@/types/domain';
 
-import {
-  fetchFilteredTreks,
-  fetchTrekLocations,
-  type PaginatedTreksResponse,
-} from '@/lib/services/trek.service';
+type Step = 1 | 2 | 3;
 
-import { TrekSort } from '@/lib/enums';
+const FALLBACK_IMG = '/images/generated/hero_himalayan_expedition_1796889133929.jpg';
 
-import type { Trek } from '@/types/domain';
-
-import { capitalizeOptions } from '@/lib/helper';
-
-/* -------------------------------------------------------------------------- */
-/* Constants                                                                  */
-/* -------------------------------------------------------------------------- */
-
-const PAGE_LIMIT = 12;
-
-interface TrekCatalogClientProps {
-  initialTreks: Trek[];
+function makeEmptyTraveller(fullName = ''): TravellerInput {
+  return {
+    fullName,
+    age: 28,
+    gender: 'Other',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    idType: 'Aadhaar',
+  };
 }
 
-interface FilterSection {
-  id: string;
-  title: string;
-  icon: typeof MapPin;
-  value: string;
-  options: { label: string; value: string }[];
-  placeholder: string;
-  label: string;
-  onChange: (value: string) => void;
-}
-
-interface FilterSidebarProps {
-  mobile?: boolean;
-  q: string;
-  setQ: (value: string) => void;
-  onSearch: () => void;
-  onClearSearch: () => void;
-  sort: TrekSort;
-  setSort: (value: TrekSort) => void;
-  activeCount: number;
-  filterSections: FilterSection[];
-  resetFilters: () => void;
-  onClose?: () => void;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Filter Sidebar                                                             */
-/* -------------------------------------------------------------------------- */
-
-function FilterSidebar({
-  mobile = false,
-  q,
-  setQ,
-  onSearch,
-  onClearSearch,
-  sort,
-  setSort,
-  activeCount,
-  filterSections,
-  resetFilters,
-  onClose,
-}: FilterSidebarProps) {
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Sidebar Header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
-        <div>
-          <h2 className="text-lg font-bold text-ink">Filters</h2>
-
-          <p className="mt-0.5 text-xs text-ink-muted">Find your perfect trek</p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {activeCount > 0 && (
-            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-              {activeCount} Active
-            </span>
-          )}
-
-          {mobile && (
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg p-2 text-ink-muted transition hover:bg-canvas hover:text-ink"
-              aria-label="Close filters"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Scrollable Content */}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 custom-scrollbar">
-        {/* Search */}
-        <div className="mb-5">
-          <label className="mb-2 block text-sm font-semibold text-ink">Search Treks</label>
-
-          <div className="relative rounded-xl border border-border bg-canvas/75 p-1.5">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" />
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                onSearch();
-              }}
-            >
-              <input
-                type="text"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search trek name, summit, or basecamp..."
-                className="h-10 w-full rounded-lg bg-transparent pl-10 pr-24 text-sm text-ink placeholder:text-ink-muted transition focus:bg-surface focus:outline-none"
-              />
-
-              <button
-                type="submit"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-hover"
-              >
-                Search
-              </button>
-            </form>
-
-            {q && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={onClearSearch}
-                className="absolute right-[76px] top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-muted transition hover:bg-border/60 hover:text-ink"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Sort */}
-        <div className="mb-5">
-          <label className="mb-2 block text-sm font-semibold text-ink">Sort By</label>
-
-          <CommonDropdown
-            ariaLabel="Sort treks"
-            placeholder="Featured"
-            options={capitalizeOptions(TREK_SORT_OPTIONS)}
-            value={sort}
-            onChange={(value) => setSort((value as TrekSort) || TrekSort.FEATURED)}
-            clearable={false}
-          />
-        </div>
-
-        <div className="mb-3 border-t border-border" />
-
-        {/* Filters */}
-        <div>
-          <div className="mb-3">
-            <h3 className="text-lg font-bold text-ink">Filter By</h3>
-          </div>
-
-          <div className="divide-y divide-border">
-            {filterSections.map((section) => {
-              const Icon = section.icon;
-
-              return (
-                <div key={section.id} className="py-3.5">
-                  <div className="mb-3 flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 text-primary" />
-
-                    <span className="text-sm font-semibold text-ink">{section.title}</span>
-
-                    {section.value && <span className="h-2 w-2 rounded-full bg-primary" />}
-                  </div>
-
-                  <CommonDropdown
-                    ariaLabel={section.label}
-                    placeholder={section.placeholder}
-                    options={section.options}
-                    value={section.value}
-                    onChange={section.onChange}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Footer */}
-      <div className="shrink-0 border-t border-border bg-surface p-4">
-        <button
-          type="button"
-          onClick={resetFilters}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-4 py-3 text-sm font-semibold text-ink transition hover:border-primary hover:bg-primary/5 hover:text-primary"
-        >
-          <RotateCcw className="h-4 w-4" />
-          Reset All Filters
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Booking Client                                                             */
-/* -------------------------------------------------------------------------- */
-
-export function BookingClient({ initialTreks }: TrekCatalogClientProps) {
-  const router = useRouter();
+export function BookingClient() {
   const searchParams = useSearchParams();
+  const { user, token } = useAuth();
+  const { items, subtotalInr, gstAmountInr, totalInr, travellerTotal, clearAll } = useCart();
 
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const [step, setStep] = useState<Step>(1);
+  const [contactEmailDraft, setContactEmail] = useState<string | null>(null);
+  const [contactPhoneDraft, setContactPhone] = useState<string | null>(null);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [travellerDrafts, setTravellerDrafts] = useState<Record<number, TravellerInput>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [confirmation, setConfirmation] = useState<{
+    reference: string;
+    total: number;
+    email: string;
+    apiPending: boolean;
+  } | null>(null);
 
-  /* ------------------------------------------------------------------------ */
-  /* Filter State                                                             */
-  /* ------------------------------------------------------------------------ */
+  const requestedTrekSlug = searchParams.get('trek') ?? '';
+  const contactEmail = contactEmailDraft ?? user?.email ?? '';
+  const contactPhone = contactPhoneDraft ?? user?.phone ?? '';
+  const desiredCount = Math.max(1, Math.min(12, travellerTotal || 1));
 
-  const initialSearch = searchParams.get('q') ?? '';
+  const travellers = useMemo<TravellerInput[]>(() => {
+    return Array.from({ length: desiredCount }, (_, idx) => {
+      if (travellerDrafts[idx]) return travellerDrafts[idx];
+      return makeEmptyTraveller(idx === 0 ? user?.fullName ?? '' : '');
+    });
+  }, [desiredCount, travellerDrafts, user?.fullName]);
 
-  const [q, setQ] = useState(initialSearch);
-  const [appliedQ, setAppliedQ] = useState(initialSearch);
-
-  const [month, setMonth] = useState(searchParams.get('month') ?? '');
-
-  const [season, setSeason] = useState(searchParams.get('season') ?? '');
-
-  const [location, setLocation] = useState(searchParams.get('location') ?? '');
-
-  const [grade, setGrade] = useState(searchParams.get('grade') ?? '');
-
-  const [duration, setDuration] = useState(searchParams.get('duration') ?? '');
-
-  const [sort, setSort] = useState<TrekSort>(
-    (searchParams.get('sort') as TrekSort) || TrekSort.FEATURED
-  );
-
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-
-  /* ------------------------------------------------------------------------ */
-  /* Dynamic Location Options                                                 */
-  /* ------------------------------------------------------------------------ */
-
-  const {
-    data: locationOptions = [],
-    isLoading: isLocationsLoading,
-    isError: isLocationsError,
-  } = useQuery({
-    queryKey: ['trek-locations'],
-    queryFn: ({ signal }) => fetchTrekLocations(signal),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
-  });
-
-  /* ------------------------------------------------------------------------ */
-  /* Dropdown Options                                                         */
-  /* ------------------------------------------------------------------------ */
-
-  const dropdownOptions = useMemo(
-    () => ({
-      locations: capitalizeOptions(locationOptions),
-      months: capitalizeOptions(TREK_MONTH_OPTIONS),
-      seasons: capitalizeOptions(TREK_SEASON_OPTIONS),
-      grades: capitalizeOptions(TREK_GRADE_OPTIONS),
-      durations: capitalizeOptions(TREK_DURATION_OPTIONS),
-      sorts: capitalizeOptions(TREK_SORT_OPTIONS),
-    }),
-    [locationOptions]
-  );
-
-  /* ------------------------------------------------------------------------ */
-  /* Search Handlers                                                          */
-  /* ------------------------------------------------------------------------ */
-
-  const handleSearch = () => {
-    setAppliedQ(q.trim());
-    setMobileFiltersOpen(false);
+  const updateTraveller = <K extends keyof TravellerInput>(
+    index: number,
+    key: K,
+    value: TravellerInput[K]
+  ) => {
+    setTravellerDrafts((prev) => {
+      const current = prev[index] ?? makeEmptyTraveller(index === 0 ? user?.fullName ?? '' : '');
+      return {
+        ...prev,
+        [index]: { ...current, [key]: value },
+      };
+    });
   };
 
-  const handleClearSearch = () => {
-    setQ('');
-    setAppliedQ('');
-  };
-
-  /* ------------------------------------------------------------------------ */
-  /* Query String                                                             */
-  /* ------------------------------------------------------------------------ */
-
-  const queryString = useMemo(() => {
-    const params = new URLSearchParams();
-
-    if (appliedQ.trim()) {
-      params.set('q', appliedQ.trim());
+  const validateStep2 = (): string | null => {
+    if (!contactEmail.trim() || !contactEmail.includes('@')) {
+      return 'Please enter a valid contact email address.';
     }
-
-    if (month) {
-      params.set('month', month);
+    if (contactPhone.replace(/\D/g, '').length < 10) {
+      return 'Please enter a valid 10-digit phone number.';
     }
-
-    if (season) {
-      params.set('season', season);
-    }
-
-    if (location) {
-      params.set('location', location);
-    }
-
-    if (grade) {
-      params.set('grade', grade);
-    }
-
-    if (duration) {
-      params.set('duration', duration);
-    }
-
-    if (sort && sort !== TrekSort.FEATURED) {
-      params.set('sort', sort);
-    }
-
-    return params.toString();
-  }, [appliedQ, month, season, location, grade, duration, sort]);
-
-  /* ------------------------------------------------------------------------ */
-  /* URL Sync                                                                 */
-  /* ------------------------------------------------------------------------ */
-
-  useEffect(() => {
-    const currentSearch = searchParams.toString();
-
-    const nextUrl = queryString ? `/booking?${queryString}` : '/booking';
-
-    const currentUrl = currentSearch ? `/booking?${currentSearch}` : '/booking';
-
-    if (nextUrl !== currentUrl) {
-      router.replace(nextUrl, { scroll: false });
-    }
-  }, [queryString, router, searchParams]);
-
-  /* ------------------------------------------------------------------------ */
-  /* API - Infinite Trek Listing                                              */
-  /* ------------------------------------------------------------------------ */
-
-  const {
-    data,
-    isLoading,
-    isFetching,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    hasNextPage,
-    fetchNextPage,
-    isError,
-    refetch,
-  } = useInfiniteQuery<
-    PaginatedTreksResponse,
-    Error,
-    InfiniteData<PaginatedTreksResponse, number>,
-    readonly ['booking-treks', string],
-    number
-  >({
-    queryKey: ['booking-treks', queryString] as const,
-
-    initialPageParam: 1,
-
-    queryFn: ({ pageParam, signal }) =>
-      fetchFilteredTreks(
-        {
-          page: pageParam,
-          limit: PAGE_LIMIT,
-          q: appliedQ,
-          month,
-          season,
-          location,
-          grade,
-          duration,
-          sort,
-        },
-        signal
-      ),
-
-    getNextPageParam: (lastPage) => {
-      return lastPage.hasNextPage ? lastPage.page + 1 : undefined;
-    },
-
-    staleTime: 60 * 1000,
-  });
-
-  /* ------------------------------------------------------------------------ */
-  /* Flatten Pages                                                            */
-  /* ------------------------------------------------------------------------ */
-
-  const treks = useMemo(() => {
-    const allTreks = data?.pages.flatMap((page) => page.treks) ?? initialTreks;
-
-    return Array.from(new Map(allTreks.map((trek) => [trek._id, trek])).values());
-  }, [data?.pages, initialTreks]);
-
-  const totalTreks = data?.pages[0]?.total ?? treks.length;
-
-  /* ------------------------------------------------------------------------ */
-  /* Infinite Scroll                                                          */
-  /* ------------------------------------------------------------------------ */
-
-  const handleObserver = useCallback(
-    (entries: IntersectionObserverEntry[]) => {
-      const target = entries[0];
-
-      if (target?.isIntersecting && hasNextPage && !isFetchingNextPage) {
-        void fetchNextPage();
+    for (let i = 0; i < travellers.length; i += 1) {
+      const t = travellers[i];
+      if (!t.fullName.trim()) return `Please enter full name for Traveller ${i + 1}.`;
+      if (!t.age || t.age < 8 || t.age > 80) {
+        return `Please enter a valid age (8–80) for Traveller ${i + 1}.`;
       }
-    },
-    [fetchNextPage, hasNextPage, isFetchingNextPage]
-  );
+      if (!t.emergencyContactName.trim() || t.emergencyContactPhone.replace(/\D/g, '').length < 10) {
+        return `Please add emergency contact details for Traveller ${i + 1}.`;
+      }
+    }
+    if (!policyAccepted) {
+      return 'Please accept the booking and cancellation policies to proceed.';
+    }
+    return null;
+  };
 
-  useEffect(() => {
-    const element = loadMoreRef.current;
-
-    if (!element || !hasNextPage) {
+  const handleConfirmBooking = async () => {
+    const validationError = validateStep2();
+    if (validationError) {
+      setError(validationError);
+      setStep(2);
       return;
     }
 
-    const observer = new IntersectionObserver(handleObserver, {
-      root: null,
-      rootMargin: '300px',
-      threshold: 0,
-    });
+    setError('');
+    setSubmitting(true);
 
-    observer.observe(element);
-
-    return () => {
-      observer.disconnect();
+    const payload = {
+      items: items.map((item) => ({
+        trekId: item.trekId,
+        trekSlug: item.trekSlug,
+        trekName: item.trekName,
+        departureDate: item.departureDate,
+        departureId: item.departureId,
+        durationDays: item.durationDays,
+        unitPriceInr: item.unitPriceInr,
+        travellers: item.travellers,
+        offloadBackpack: item.offloadBackpack,
+        packageOption: item.packageOption,
+      })),
+      travellers,
+      contactEmail: contactEmail.trim(),
+      contactPhone: contactPhone.trim(),
+      policyAcceptedAtIso: new Date().toISOString(),
+      subtotalInr,
+      gstAmountInr,
+      totalAmountInr: totalInr,
     };
-  }, [handleObserver, hasNextPage]);
 
-  /* ------------------------------------------------------------------------ */
-  /* Reset Filters                                                            */
-  /* ------------------------------------------------------------------------ */
-
-  const resetFilters = () => {
-    setQ('');
-    setAppliedQ('');
-    setMonth('');
-    setSeason('');
-    setLocation('');
-    setGrade('');
-    setDuration('');
-    setSort(TrekSort.FEATURED);
-
-    setMobileFiltersOpen(false);
-
-    router.replace('/booking', { scroll: false });
+    try {
+      const res = await createBooking(payload, token);
+      const ref = res.bookingReference || `UC-${Date.now().toString().slice(-6)}`;
+      const localRecord: BookingRecord = {
+        bookingReference: ref,
+        trekSlug: items[0]?.trekSlug ?? '',
+        trekName: items.map((i) => i.trekName).join(', '),
+        batchId: items[0]?.departureId ?? '',
+        departureDateIso: items[0]?.departureDate ?? '',
+        travellers,
+        contactEmail: contactEmail.trim(),
+        contactPhone: contactPhone.trim(),
+        packageOption: items[0]?.packageOption ?? 'base-to-base',
+        offloadBackpack: Boolean(items[0]?.offloadBackpack),
+        subtotalInr,
+        gstAmountInr,
+        totalAmountInr: totalInr,
+        paymentStatus: 'Pending Payment',
+        createdAtIso: new Date().toISOString(),
+      } as unknown as BookingRecord;
+      saveLocalBookings([localRecord, ...readLocalBookings()].slice(0, 20));
+      await clearAll();
+      setConfirmation({ reference: ref, total: totalInr, email: contactEmail.trim(), apiPending: false });
+    } catch {
+      // Backend /bookings endpoint may not be live yet — save request reference locally & notify user honestly.
+      const ref = `UC-REQ-${Date.now().toString().slice(-6)}`;
+      const localRecord = {
+        bookingReference: ref,
+        trekSlug: items[0]?.trekSlug ?? '',
+        trekName: items.map((i) => i.trekName).join(', '),
+        batchId: items[0]?.departureId ?? '',
+        departureDateIso: items[0]?.departureDate ?? '',
+        travellers,
+        contactEmail: contactEmail.trim(),
+        contactPhone: contactPhone.trim(),
+        packageOption: items[0]?.packageOption ?? 'base-to-base',
+        offloadBackpack: Boolean(items[0]?.offloadBackpack),
+        subtotalInr,
+        gstAmountInr,
+        totalAmountInr: totalInr,
+        paymentStatus: 'Pending Callback',
+        createdAtIso: new Date().toISOString(),
+      } as unknown as BookingRecord;
+      saveLocalBookings([localRecord, ...readLocalBookings()].slice(0, 20));
+      setConfirmation({ reference: ref, total: totalInr, email: contactEmail.trim(), apiPending: true });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  /* ------------------------------------------------------------------------ */
-  /* Active Filter Chips                                                      */
-  /* ------------------------------------------------------------------------ */
+  if (confirmation) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6">
+        <div className="rounded-2xl border border-border bg-surface p-8 text-center sm:p-10">
+          <CheckCircle2 className="mx-auto h-12 w-12 text-primary" />
+          <h1 className="mt-4 font-display text-3xl font-bold text-ink">
+            {confirmation.apiPending ? 'Booking Request Saved' : 'Booking Initiated'}
+          </h1>
+          <p className="mt-2 text-sm text-ink-muted">
+            Reference:{' '}
+            <span className="font-mono font-bold text-ink">{confirmation.reference}</span>
+          </p>
+          <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-ink-muted">
+            {confirmation.apiPending
+              ? `Our live checkout gateway is momentarily unavailable, so we saved your booking request (${formatInr(confirmation.total)}) locally. Please reach out on WhatsApp or email with reference ${confirmation.reference} so our operations team can finalize your slot.`
+              : `Thank you! We sent your booking details for ${formatInr(confirmation.total)} to ${confirmation.email}. Our team will follow up with batch orientation and payment confirmation.`}
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/account"
+              className="rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+            >
+              View My Account
+            </Link>
+            <Link
+              href="/treks"
+              className="rounded-lg border border-border px-6 py-2.5 text-sm font-semibold text-ink hover:border-primary hover:text-primary"
+            >
+              Explore More Treks
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const activeFilters = useMemo(() => {
-    const chips: {
-      key: string;
-      label: string;
-      clear: () => void;
-    }[] = [];
+  if (items.length === 0) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:px-6">
+        <ShoppingBag className="mx-auto h-10 w-10 text-primary/60" />
+        <h1 className="mt-4 font-display text-2xl font-bold text-ink">No Trek Selected Yet</h1>
+        <p className="mt-2 text-sm text-ink-muted">
+          {requestedTrekSlug
+            ? `Open ${requestedTrekSlug} to pick your batch and travellers before checkout.`
+            : 'Add a Himalayan trek to your Trek Bag to start checkout.'}
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {requestedTrekSlug && (
+            <Link
+              href={`/treks/${encodeURIComponent(requestedTrekSlug)}`}
+              className="rounded-lg bg-primary px-6 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+            >
+              Return to Trek
+            </Link>
+          )}
+          <Link
+            href="/treks"
+            className="rounded-lg border border-border px-6 py-2.5 text-sm font-semibold text-ink hover:border-primary hover:text-primary"
+          >
+            Browse All Treks
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
-    if (appliedQ.trim()) {
-      chips.push({
-        key: 'q',
-        label: `"${appliedQ.trim()}"`,
-        clear: () => {
-          setQ('');
-          setAppliedQ('');
-        },
-      });
-    }
-
-    if (location) {
-      const found = dropdownOptions.locations.find((option) => option.value === location);
-
-      chips.push({
-        key: 'location',
-        label: found?.label ?? location,
-        clear: () => setLocation(''),
-      });
-    }
-
-    if (month) {
-      const found = dropdownOptions.months.find((option) => option.value === month);
-
-      chips.push({
-        key: 'month',
-        label: found?.label ?? month,
-        clear: () => setMonth(''),
-      });
-    }
-
-    if (season) {
-      const found = dropdownOptions.seasons.find((option) => option.value === season);
-
-      chips.push({
-        key: 'season',
-        label: found?.label ?? season,
-        clear: () => setSeason(''),
-      });
-    }
-
-    if (grade) {
-      const found = dropdownOptions.grades.find((option) => option.value === grade);
-
-      chips.push({
-        key: 'grade',
-        label: found?.label ?? grade,
-        clear: () => setGrade(''),
-      });
-    }
-
-    if (duration) {
-      const found = dropdownOptions.durations.find((option) => option.value === duration);
-
-      chips.push({
-        key: 'duration',
-        label: found?.label ?? duration,
-        clear: () => setDuration(''),
-      });
-    }
-
-    return chips;
-  }, [appliedQ, location, month, season, grade, duration, dropdownOptions]);
-
-  const activeCount = activeFilters.length;
-
-  /* ------------------------------------------------------------------------ */
-  /* Filter Configuration                                                     */
-  /* ------------------------------------------------------------------------ */
-
-  const filterSections: FilterSection[] = [
-    {
-      id: 'location',
-      title: 'Region',
-      icon: MapPin,
-      value: location,
-      options: dropdownOptions.locations,
-      placeholder: isLocationsLoading
-        ? 'Loading regions...'
-        : isLocationsError
-          ? 'Unable to load regions'
-          : 'All Regions',
-      label: 'Filter by region',
-      onChange: setLocation,
-    },
-    {
-      id: 'month',
-      title: 'Month',
-      icon: Calendar,
-      value: month,
-      options: dropdownOptions.months,
-      placeholder: 'All Months',
-      label: 'Filter by month',
-      onChange: setMonth,
-    },
-    {
-      id: 'season',
-      title: 'Season',
-      icon: SunSnow,
-      value: season,
-      options: dropdownOptions.seasons,
-      placeholder: 'All Seasons',
-      label: 'Filter by season',
-      onChange: setSeason,
-    },
-    {
-      id: 'grade',
-      title: 'Grade',
-      icon: Gauge,
-      value: grade,
-      options: dropdownOptions.grades,
-      placeholder: 'All Difficulties',
-      label: 'Filter by grade',
-      onChange: setGrade,
-    },
-    {
-      id: 'duration',
-      title: 'Duration',
-      icon: Clock,
-      value: duration,
-      options: dropdownOptions.durations,
-      placeholder: 'Any Duration',
-      label: 'Filter by duration',
-      onChange: setDuration,
-    },
+  const steps = [
+    { num: 1 as Step, label: 'Review Bag', icon: ShoppingBag },
+    { num: 2 as Step, label: 'Traveller Details', icon: User },
+    { num: 3 as Step, label: 'Confirm & Pay', icon: CreditCard },
   ];
 
-  /* ------------------------------------------------------------------------ */
-  /* Sidebar Props                                                             */
-  /* ------------------------------------------------------------------------ */
-
-  const filterSidebarProps: Omit<FilterSidebarProps, 'mobile' | 'onClose'> = {
-    q,
-    setQ,
-    onSearch: handleSearch,
-    onClearSearch: handleClearSearch,
-    sort,
-    setSort,
-    activeCount,
-    filterSections,
-    resetFilters,
-  };
-
-  /* ------------------------------------------------------------------------ */
-  /* UI                                                                       */
-  /* ------------------------------------------------------------------------ */
-
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Mobile Header */}
-      <div className="mb-4 flex items-center justify-between lg:hidden">
-        <div>
-          <h1 className="text-xl font-bold text-ink">Explore Treks</h1>
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      {/* Progress Steps */}
+      <nav aria-label="Checkout steps" className="mb-10 flex flex-wrap items-center gap-4 border-b border-border pb-6">
+        {steps.map(({ num, label, icon: Icon }) => {
+          const active = step === num;
+          const completed = step > num;
+          return (
+            <button
+              key={num}
+              type="button"
+              onClick={() => num < step && setStep(num)}
+              className={`inline-flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                active
+                  ? 'bg-primary text-white'
+                  : completed
+                    ? 'bg-primary/10 text-primary'
+                    : 'text-ink-muted'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>
+                {num}. {label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
 
-          <p className="text-xs text-ink-muted">Find your next adventure</p>
+      {error && (
+        <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          {/* Step 1: Review */}
+          {step === 1 && (
+            <div className="space-y-4">
+              <h2 className="font-display text-2xl font-bold text-ink">Review Selected Treks</h2>
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5 sm:flex-row sm:items-center"
+                >
+                  <img
+                    src={getImageUrl(item.thumbnail) || FALLBACK_IMG}
+                    alt={item.trekName}
+                    referrerPolicy="no-referrer"
+                    className="h-24 w-36 shrink-0 rounded-xl object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-display text-lg font-bold text-ink">{item.trekName}</h3>
+                    <p className="mt-0.5 text-xs text-ink-muted">
+                      {[
+                        item.stateLabel,
+                        `${item.durationDays} Days`,
+                        formatDifficultyLabel(item.grade)
+                          ? `Difficulty: ${formatDifficultyLabel(item.grade)}`
+                          : '',
+                        `${item.travellers} ${item.travellers === 1 ? 'traveller' : 'travellers'}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      Package:{' '}
+                      {item.packageOption === 'transit-hub-pickup'
+                        ? 'Transit hub pickup'
+                        : 'Base-to-base'}
+                      {item.offloadBackpack ? ' · Backpack offloading' : ''}
+                    </p>
+                  </div>
+                  <p className="font-display text-lg font-bold tabular-nums text-primary">
+                    {formatInr(item.unitPriceInr * item.travellers)}
+                  </p>
+                </div>
+              ))}
+
+              <div className="flex flex-wrap justify-between gap-3 pt-4">
+                <Link
+                  href="/cart"
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-primary"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Edit Trek Bag
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-sm font-semibold text-white hover:bg-primary-hover"
+                >
+                  <span>Continue to Traveller Details</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Step 2: Travellers */}
+          {step === 2 && (
+            <div className="space-y-6">
+              <div className="rounded-2xl border border-border bg-surface p-6">
+                <h2 className="font-display text-xl font-bold text-ink">Primary Contact</h2>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink">Email Address</label>
+                    <input
+                      type="email"
+                      value={contactEmail}
+                      onChange={(e) => setContactEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      required
+                      className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink">Phone Number</label>
+                    <input
+                      type="tel"
+                      value={contactPhone}
+                      onChange={(e) => setContactPhone(e.target.value)}
+                      placeholder="+91 98765 43210"
+                      required
+                      className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {travellers.map((traveller, idx) => (
+                <div key={idx} className="rounded-2xl border border-border bg-surface p-6">
+                  <h3 className="font-display text-lg font-bold text-ink">Traveller {idx + 1}</h3>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-semibold text-ink">Full Name (as per ID)</label>
+                      <input
+                        type="text"
+                        value={traveller.fullName}
+                        onChange={(e) => updateTraveller(idx, 'fullName', e.target.value)}
+                        required
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-ink">Age</label>
+                      <input
+                        type="number"
+                        min={8}
+                        max={80}
+                        value={traveller.age}
+                        onChange={(e) => updateTraveller(idx, 'age', Number(e.target.value))}
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-ink">Gender</label>
+                      <select
+                        value={traveller.gender}
+                        onChange={(e) =>
+                          updateTraveller(idx, 'gender', e.target.value as TravellerInput['gender'])
+                        }
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                      >
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-ink">Emergency Contact Name</label>
+                      <input
+                        type="text"
+                        value={traveller.emergencyContactName}
+                        onChange={(e) => updateTraveller(idx, 'emergencyContactName', e.target.value)}
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-ink">Emergency Contact Phone</label>
+                      <input
+                        type="tel"
+                        value={traveller.emergencyContactPhone}
+                        onChange={(e) => updateTraveller(idx, 'emergencyContactPhone', e.target.value)}
+                        className="w-full rounded-lg border border-border bg-canvas px-3.5 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-surface p-4 text-xs text-ink-muted">
+                <input
+                  type="checkbox"
+                  checked={policyAccepted}
+                  onChange={(e) => setPolicyAccepted(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-primary"
+                />
+                <span>
+                  I agree to the{' '}
+                  <Link href="/booking-and-refund-policies" className="font-semibold text-primary hover:underline">
+                    Booking &amp; Refund Policies
+                  </Link>{' '}
+                  and{' '}
+                  <Link href="/terms-conditions" className="font-semibold text-primary hover:underline">
+                    Terms &amp; Conditions
+                  </Link>
+                  .
+                </span>
+              </label>
+
+              <div className="flex flex-wrap justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-primary"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const err = validateStep2();
+                    if (err) {
+                      setError(err);
+                      return;
+                    }
+                    setError('');
+                    setStep(3);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-sm font-semibold text-white hover:bg-primary-hover"
+                >
+                  <span>Review &amp; Confirm</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Step 3: Confirm & Pay */}
+          {step === 3 && (
+            <div className="space-y-6 rounded-2xl border border-border bg-surface p-6 sm:p-8">
+              <h2 className="font-display text-2xl font-bold text-ink">Confirm Reservation</h2>
+              <div className="grid gap-4 text-sm sm:grid-cols-2">
+                <div className="rounded-xl bg-canvas p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Contact</p>
+                  <p className="mt-1 font-medium text-ink">{contactEmail}</p>
+                  <p className="text-ink-muted">{contactPhone}</p>
+                </div>
+                <div className="rounded-xl bg-canvas p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">Travellers</p>
+                  <p className="mt-1 font-medium text-ink">
+                    {travellers.map((t) => t.fullName).filter(Boolean).join(', ')}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap justify-between gap-3 border-t border-border pt-5">
+                <button
+                  type="button"
+                  onClick={() => setStep(2)}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-muted hover:text-primary"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Edit Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConfirmBooking()}
+                  disabled={submitting}
+                  className="inline-flex items-center gap-2 rounded-lg bg-accent px-7 py-3 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-60"
+                >
+                  <CreditCard className="h-4 w-4" />
+                  <span>{submitting ? 'Submitting...' : `Confirm Booking · ${formatInr(totalInr)}`}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setMobileFiltersOpen(true)}
-          className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-primary"
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          Filters
-          {activeCount > 0 && (
-            <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-white">
-              {activeCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]">
-        {/* Desktop Sticky Sidebar */}
-        <aside className="sticky top-24 hidden h-[calc(100vh-7rem)] min-h-0 self-start flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-sm lg:flex">
-          <FilterSidebar {...filterSidebarProps} />
-        </aside>
-
-        {/* Mobile Drawer */}
-        {mobileFiltersOpen && (
-          <div className="fixed inset-0 z-[100] lg:hidden">
-            <button
-              type="button"
-              aria-label="Close filters"
-              onClick={() => setMobileFiltersOpen(false)}
-              className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
-            />
-
-            <aside className="absolute inset-y-0 left-0 flex w-[min(90%,380px)] flex-col overflow-hidden bg-surface shadow-2xl">
-              <FilterSidebar
-                {...filterSidebarProps}
-                mobile
-                onClose={() => setMobileFiltersOpen(false)}
-              />
-            </aside>
-          </div>
-        )}
-
-        {/* Results */}
-        <main className="min-w-0">
-          {/* Results Header */}
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="hidden text-2xl font-bold text-ink lg:block">Explore Treks</h1>
-
-              <p className="mt-1 text-sm text-ink-muted">Discover your next mountain adventure</p>
-            </div>
-
-            <div className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink">
-              <Compass
-                className={`h-4 w-4 text-primary ${
-                  isFetching && !isFetchingNextPage ? 'animate-spin' : ''
-                }`}
-              />
-
-              {isFetching && !isFetchingNextPage ? 'Updating...' : `${totalTreks} Treks Found`}
-            </div>
-          </div>
-
-          {/* Active Filter Chips */}
-          {activeFilters.length > 0 && (
-            <div className="mb-5 flex flex-wrap items-center gap-2">
-              {activeFilters.map((chip) => (
-                <span
-                  key={chip.key}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs font-medium text-primary"
-                >
-                  {chip.label}
-
-                  <button
-                    type="button"
-                    onClick={chip.clear}
-                    aria-label={`Remove ${chip.label}`}
-                    className="rounded-full p-0.5 hover:bg-primary/15"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Initial Loading */}
-          {isLoading ? (
-            <PageLoader showSkeleton skeletonCount={2} skeletonColumns={2} />
-          ) : isError ? (
-            <div className="rounded-xl border border-border bg-surface px-5 py-16 text-center">
-              <h3 className="text-lg font-bold text-ink">Unable to load treks</h3>
-
-              <p className="mt-2 text-sm text-ink-muted">Please try again.</p>
-
-              <button
-                type="button"
-                onClick={() => void refetch()}
-                className="mt-5 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
-              >
-                Try Again
-              </button>
-            </div>
-          ) : treks.length > 0 ? (
-            <>
-              {/* Trek Grid */}
-              <div
-                className={`grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-2 ${
-                  isFetching && !isFetchingNextPage ? 'opacity-60' : 'opacity-100'
-                } transition-opacity duration-200`}
-              >
-                {treks.map((trek) => (
-                  <TrekCard key={trek._id} trek={trek} />
-                ))}
-              </div>
-
-              {/* Infinite Scroll Loader */}
-              <div ref={loadMoreRef} className="flex min-h-24 items-center justify-center py-8">
-                {isFetchingNextPage ? (
-                  <div className="flex items-center gap-3 text-sm font-medium text-ink-muted">
-                    <span className="h-6 w-6 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
-                    Loading more treks...
-                  </div>
-                ) : isFetchNextPageError ? (
-                  <button
-                    type="button"
-                    onClick={() => void fetchNextPage()}
-                    disabled={isFetchingNextPage}
-                    className="rounded-lg border border-border px-4 py-2 text-sm font-medium transition hover:border-primary hover:text-primary disabled:opacity-50"
-                  >
-                    Retry loading more
-                  </button>
-                ) : hasNextPage ? (
-                  <span className="text-xs text-ink-muted">Scroll to explore more treks</span>
-                ) : (
-                  <span className="text-sm text-ink-muted">
-                    You&apos;ve explored all {treks.length} treks.
+        {/* Sticky Order Summary */}
+        <aside className="lg:col-span-4">
+          <div className="sticky top-24 rounded-2xl border border-border bg-surface p-6">
+            <h2 className="font-display text-lg font-bold text-ink">Order Summary</h2>
+            <ul className="mt-4 space-y-2.5 border-b border-border pb-4 text-sm">
+              {items.map((item) => (
+                <li key={item.id} className="flex justify-between gap-3">
+                  <span className="truncate text-ink-muted">
+                    {item.trekName} × {item.travellers}
                   </span>
-                )}
+                  <span className="shrink-0 font-medium tabular-nums text-ink">
+                    {formatInr(item.unitPriceInr * item.travellers)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <dl className="mt-4 space-y-2 text-sm">
+              <div className="flex justify-between text-ink-muted">
+                <dt>Subtotal (incl. add-ons)</dt>
+                <dd className="tabular-nums text-ink">{formatInr(subtotalInr)}</dd>
               </div>
-            </>
-          ) : (
-            /* Empty State */
-            <div className="rounded-xl border border-border bg-surface px-5 py-16 text-center">
-              <Compass className="mx-auto h-10 w-10 text-ink-muted" />
-
-              <h3 className="mt-4 text-lg font-bold text-ink">No treks found</h3>
-
-              <p className="mt-2 text-sm text-ink-muted">
-                Try changing your search or filters to explore more treks.
-              </p>
-
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="mt-5 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
-              >
-                Clear All Filters
-              </button>
-            </div>
-          )}
-        </main>
+              <div className="flex justify-between text-ink-muted">
+                <dt>GST (5%)</dt>
+                <dd className="tabular-nums text-ink">{formatInr(gstAmountInr)}</dd>
+              </div>
+              <div className="flex justify-between border-t border-border pt-3 font-display text-lg font-bold text-ink">
+                <dt>Total Payable</dt>
+                <dd className="tabular-nums text-primary">{formatInr(totalInr)}</dd>
+              </div>
+            </dl>
+            <p className="mt-4 flex items-center gap-2 text-xs text-ink-muted">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
+              <span>UTDB registered Himalayan operator with flexible rescheduling.</span>
+            </p>
+          </div>
+        </aside>
       </div>
     </div>
   );

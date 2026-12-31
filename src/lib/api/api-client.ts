@@ -1,14 +1,28 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '');
+const DEFAULT_API_BASE_URL = 'https://api-universal.evdtechnology.com/api/v1';
 
-if (!API_BASE_URL) {
-  throw new Error('NEXT_PUBLIC_API_BASE_URL is not configured.');
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_BASE_URL?.trim() || DEFAULT_API_BASE_URL
+).replace(/\/+$/, '');
+
+export class ApiError extends Error {
+  status: number;
+  data?: unknown;
+
+  constructor(message: string, status: number, data?: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+  }
 }
 
-type ApiRequestOptions = {
+export type ApiRequestOptions = {
   headers?: HeadersInit;
   params?: Record<string, string | number | boolean | null | undefined>;
   signal?: AbortSignal;
   body?: unknown;
+  next?: RequestInit['next'];
+  cache?: RequestCache;
 };
 
 function buildUrl(endpoint: string, params?: ApiRequestOptions['params']): string {
@@ -32,34 +46,55 @@ async function apiRequest<T>(
   options: ApiRequestOptions = {}
 ): Promise<T> {
   const headers = new Headers(options.headers);
-
   headers.set('Accept', 'application/json');
 
-  if (options.body !== undefined) {
+  if (options.body !== undefined && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(buildUrl(endpoint, options.params), {
+  const fetchInit: RequestInit = {
     method,
     headers,
     signal: options.signal,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    cache: 'no-store',
-  });
+    body:
+      options.body === undefined
+        ? undefined
+        : options.body instanceof FormData
+          ? options.body
+          : JSON.stringify(options.body),
+    cache: options.cache ?? 'no-store',
+  };
+
+  if (options.next) {
+    fetchInit.next = options.next;
+    delete fetchInit.cache;
+  }
+
+  const response = await fetch(buildUrl(endpoint, options.params), fetchInit);
 
   if (!response.ok) {
     let message = `API request failed (${response.status})`;
+    let errorData: unknown = undefined;
 
     try {
-      const errorData = await response.json();
+      errorData = await response.json();
+      const rec = errorData as Record<string, unknown>;
+      const firstErr =
+        Array.isArray(rec?.errors) && rec.errors[0]
+          ? (rec.errors[0] as Record<string, unknown>)?.message
+          : undefined;
 
-      message =
-        errorData?.message || errorData?.error || errorData?.errors?.[0]?.message || message;
+      const candidate = rec?.message || rec?.error || firstErr;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        message = candidate.trim();
+      } else if (Array.isArray(candidate) && candidate.length > 0) {
+        message = candidate.join(', ');
+      }
     } catch {
-      // Keep default error message.
+      // Keep default status message.
     }
 
-    throw new Error(message);
+    throw new ApiError(message, response.status, errorData);
   }
 
   if (response.status === 204) {
@@ -67,6 +102,11 @@ async function apiRequest<T>(
   }
 
   return (await response.json()) as T;
+}
+
+export function buildAuthHeaders(token?: string | null): HeadersInit | undefined {
+  if (!token?.trim()) return undefined;
+  return { Authorization: `Bearer ${token.trim()}` };
 }
 
 export function apiGet<T>(
@@ -81,10 +121,7 @@ export function apiPost<T>(
   body?: unknown,
   options: Omit<ApiRequestOptions, 'body'> = {}
 ): Promise<T> {
-  return apiRequest<T>(endpoint, 'POST', {
-    ...options,
-    body,
-  });
+  return apiRequest<T>(endpoint, 'POST', { ...options, body });
 }
 
 export function apiPut<T>(
@@ -92,10 +129,7 @@ export function apiPut<T>(
   body?: unknown,
   options: Omit<ApiRequestOptions, 'body'> = {}
 ): Promise<T> {
-  return apiRequest<T>(endpoint, 'PUT', {
-    ...options,
-    body,
-  });
+  return apiRequest<T>(endpoint, 'PUT', { ...options, body });
 }
 
 export function apiPatch<T>(
@@ -103,10 +137,7 @@ export function apiPatch<T>(
   body?: unknown,
   options: Omit<ApiRequestOptions, 'body'> = {}
 ): Promise<T> {
-  return apiRequest<T>(endpoint, 'PATCH', {
-    ...options,
-    body,
-  });
+  return apiRequest<T>(endpoint, 'PATCH', { ...options, body });
 }
 
 export function apiDelete<T>(

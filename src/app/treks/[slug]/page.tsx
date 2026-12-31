@@ -1,5 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -19,15 +18,16 @@ import {
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
-
+import { JsonLd } from '@/components/common/JsonLd';
 import { PageBanner } from '@/components/common/PageBanner';
-import { formatInr } from '@/lib/pricing';
-import { fetchTrekById } from '@/lib/services/trek.service';
+import { TrekDetailActions } from '@/components/treks/TrekDetailActions';
+import { formatDifficultyLabel, getImageUrl } from '@/lib/helper';
+import { buildPageMetadata, buildTrekJsonLd } from '@/lib/seo';
+import { fetchTrekById, getTrekBySlug, normalizeTrekRecord } from '@/lib/services/trek.service';
+import type { Trek } from '@/types/domain';
 
 interface PageProps {
-  params: Promise<{
-    slug: string;
-  }>;
+  params: Promise<{ slug: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
@@ -35,145 +35,77 @@ type AnyRecord = Record<string, any>;
 
 function unwrapResponse(response: any): AnyRecord | null {
   let result = response;
-
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 4; i += 1) {
     if (!result || typeof result !== 'object') break;
-
     if (result.data !== undefined) {
       result = result.data;
       continue;
     }
-
     if (result.result !== undefined) {
       result = result.result;
       continue;
     }
-
     if (result.trek !== undefined) {
       result = result.trek;
       continue;
     }
-
     break;
   }
-
   return result && typeof result === 'object' ? result : null;
 }
 
 function getValue(obj: AnyRecord | null | undefined, keys: string[]) {
   if (!obj) return undefined;
-
   for (const key of keys) {
-    const value = obj[key];
-
+    const val = obj[key];
     if (
-      value !== undefined &&
-      value !== null &&
-      value !== '' &&
-      !(Array.isArray(value) && value.length === 0)
+      val !== undefined &&
+      val !== null &&
+      val !== '' &&
+      !(Array.isArray(val) && val.length === 0)
     ) {
-      return value;
+      return val;
     }
   }
-
   return undefined;
 }
 
 function getText(value: any): string {
   if (value === null || value === undefined) return '';
-
-  if (typeof value === 'string' || typeof value === 'number') {
-    return String(value).trim();
-  }
-
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  if (Array.isArray(value)) return value.map(getText).filter(Boolean).join(', ');
   if (typeof value === 'object') {
     return getText(
       value.name ?? value.title ?? value.label ?? value.value ?? value.description ?? value.text
     );
   }
-
   return '';
 }
 
 function getArray(value: any): any[] {
   if (Array.isArray(value)) return value;
-
   if (Array.isArray(value?.data)) return value.data;
   if (Array.isArray(value?.items)) return value.items;
   if (Array.isArray(value?.list)) return value.list;
-
   return [];
 }
 
-function getImageSrc(value: any): string {
-  if (!value) return '';
-
-  let src = '';
-
-  if (typeof value === 'string') {
-    src = value.trim();
-  } else {
-    src = getText(
-      value.url ??
-        value.imageUrl ??
-        value.src ??
-        value.path ??
-        value.thumbnail ??
-        value.image ??
-        value.fileUrl
-    );
-  }
-
-  if (!src) return '';
-
-  const dataIndex = src.indexOf('data:image/');
-
-  if (dataIndex >= 0) {
-    return src.substring(dataIndex);
-  }
-
-  if (src.startsWith('/9j/') || src.startsWith('iVBOR') || src.startsWith('R0lGOD')) {
-    const mime = src.startsWith('/9j/')
-      ? 'image/jpeg'
-      : src.startsWith('iVBOR')
-        ? 'image/png'
-        : 'image/gif';
-
-    return `data:${mime};base64,${src}`;
-  }
-
-  return src;
+function getListItems(value: any): string[] {
+  return getArray(value).map(getText).filter(Boolean);
 }
 
 function getImageList(trek: AnyRecord): string[] {
   const gallery = getArray(getValue(trek, ['galleryImages', 'gallery', 'images', 'photos']));
-
-  const thumbnail = getImageSrc(
-    getValue(trek, ['thumbnail', 'thumbnailUrl', 'coverImage', 'image'])
-  );
-
-  const banner = getImageSrc(getValue(trek, ['heroImage', 'bannerImage', 'banner']));
-
-  return [...new Set([thumbnail, banner, ...gallery.map(getImageSrc)].filter(Boolean))];
-}
-
-function getListItems(value: any): string[] {
-  return getArray(value)
-    .map((item) => getText(item))
-    .filter(Boolean);
-}
-
-function getFaqs(trek: AnyRecord): AnyRecord[] {
-  return getArray(getValue(trek, ['faqs', 'faq', 'faqIds', 'frequentlyAskedQuestions'])).filter(
-    (faq) => {
-      if (!faq || typeof faq !== 'object') return false;
-
-      return Boolean(
-        getText(faq.question ?? faq.que ?? faq.title) &&
-        getText(faq.answer ?? faq.description ?? faq.content)
-      );
-    }
-  );
+  const banners = getArray(trek.bannerImages);
+  const thumb = getImageUrl(getValue(trek, ['thumbnail', 'thumbnailUrl', 'coverImage', 'image']));
+  const hero = getImageUrl(getValue(trek, ['heroImage', 'bannerImage', 'banner']));
+  const all = [
+    hero,
+    thumb,
+    ...banners.map((b) => getImageUrl(typeof b === 'string' ? b : b?.image ?? b?.url)),
+    ...gallery.map((g) => getImageUrl(typeof g === 'string' ? g : g?.image ?? g?.url ?? g?.src)),
+  ].filter(Boolean);
+  return [...new Set(all)];
 }
 
 function getItinerary(trek: AnyRecord): AnyRecord[] {
@@ -191,352 +123,187 @@ function getItinerary(trek: AnyRecord): AnyRecord[] {
     .sort((a, b) => {
       const first = Number(a.day ?? a.dayNumber ?? a.sequence ?? a.order ?? 0);
       const second = Number(b.day ?? b.dayNumber ?? b.sequence ?? b.order ?? 0);
-
       return first - second;
     });
 }
 
-function getDuration(trek: AnyRecord): string {
-  const value = getValue(trek, ['duration', 'durationDays', 'totalDays', 'days']);
-
-  if (typeof value === 'number') return `${value} Days`;
-
-  return getText(value);
+function getFaqs(trek: AnyRecord): { question: string; answer: string }[] {
+  return getArray(getValue(trek, ['faqs', 'faq', 'faqIds', 'frequentlyAskedQuestions']))
+    .filter((f) => f && typeof f === 'object')
+    .map((f) => ({
+      question: getText(f.question ?? f.que ?? f.title),
+      answer: getText(f.answer ?? f.description ?? f.content),
+    }))
+    .filter((f) => Boolean(f.question && f.answer));
 }
 
-function getPriceText(value: any): string {
-  const amount = Number(value);
-
-  return Number.isFinite(amount) ? formatInr(amount) : '';
-}
-
-function SectionTitle({
-  eyebrow,
-  title,
-  description,
-  icon: Icon,
-}: {
-  eyebrow?: string;
-  title: string;
-  description?: string;
-  icon?: any;
-}) {
-  return (
-    <div className="mb-5">
-      {eyebrow && (
-        <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-primary">{eyebrow}</p>
-      )}
-
-      <div className="flex items-center gap-2.5">
-        {Icon && (
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <Icon className="h-5 w-5" />
-          </div>
-        )}
-
-        <h2 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">{title}</h2>
-      </div>
-
-      {description && <p className="mt-2 text-sm leading-7 text-ink-muted">{description}</p>}
-    </div>
+function parseDurationDays(trek: AnyRecord): number {
+  const direct = Number(trek.durationDays ?? trek.totalDays ?? trek.days ?? NaN);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const highlights = getArray(trek.highlights);
+  const found = highlights.find((h) =>
+    ['days', 'duration'].includes(String(h?.key ?? '').toLowerCase())
   );
+  const match = String(found?.value ?? trek.duration ?? '').match(/\d+/);
+  return match ? Math.max(1, Number(match[0])) : 5;
 }
 
-function BulletList({
-  items,
-  type = 'check',
-}: {
-  items: string[];
-  type?: 'check' | 'cross' | 'normal';
-}) {
-  if (!items.length) return null;
+async function resolveTrekData(slug: string, query: Record<string, string | string[] | undefined>) {
+  const queryId = Object.keys(query).find((key) => /^[a-f\d]{24}$/i.test(key));
+  const idParam = typeof query.id === 'string' && /^[a-f\d]{24}$/i.test(query.id) ? query.id : undefined;
+  let trekId = queryId || idParam;
 
-  return (
-    <ul className="space-y-3">
-      {items.map((item, index) => (
-        <li
-          key={`${item}-${index}`}
-          className="flex items-start gap-3 text-sm leading-6 text-ink-muted"
-        >
-          {type === 'check' && <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-primary" />}
+  if (!trekId) {
+    const matched = await getTrekBySlug(slug);
+    trekId = matched?._id;
+  }
 
-          {type === 'cross' && <XCircle className="mt-1 h-4 w-4 shrink-0 text-red-500" />}
+  if (!trekId) return null;
 
-          {type === 'normal' && (
-            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
-          )}
-
-          <span>{item}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ItineraryCard({ day, index }: { day: AnyRecord; index: number }) {
-  const dayNumber = getText(day.day ?? day.dayNumber ?? day.sequence ?? day.order);
-
-  const title = getText(day.title ?? day.dayTitle ?? day.name ?? day.heading);
-
-  const description = getText(day.summary ?? day.description ?? day.details ?? day.content);
-
-  const altitude = getText(day.altitudeFt ?? day.altitude ?? day.elevation ?? day.maxAltitude);
-
-  const distance = getText(day.distance ?? day.distanceKm ?? day.trekDistance);
-
-  const duration = getText(day.duration ?? day.time ?? day.travelTime);
-
-  return (
-    <div className="group relative rounded-2xl border border-border bg-surface p-5 transition-all duration-300 hover:border-primary/40 hover:shadow-lg sm:p-6">
-      <div className="absolute bottom-0 left-[29px] top-14 hidden w-px bg-border sm:block" />
-
-      <div className="flex gap-4">
-        <div className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-bold text-white shadow-sm">
-          {dayNumber || index + 1}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
-                Day {dayNumber || index + 1}
-              </p>
-
-              {title && <h3 className="mt-1 text-base font-bold text-ink">{title}</h3>}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {altitude && (
-                <span className="rounded-full bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary">
-                  <Mountain className="mr-1 inline h-3 w-3" />
-                  {altitude}
-                </span>
-              )}
-
-              {distance && (
-                <span className="rounded-full bg-canvas px-3 py-1 text-[11px] font-medium text-ink-muted">
-                  <Route className="mr-1 inline h-3 w-3" />
-                  {distance}
-                </span>
-              )}
-
-              {duration && (
-                <span className="rounded-full bg-canvas px-3 py-1 text-[11px] font-medium text-ink-muted">
-                  <Clock className="mr-1 inline h-3 w-3" />
-                  {duration}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {description && (
-            <p className="mt-3 whitespace-pre-line text-sm leading-7 text-ink-muted">
-              {description}
-            </p>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Gallery({ images, trekName }: { images: string[]; trekName: string }) {
-  if (!images.length) return null;
-
-  return (
-    <section>
-      <SectionTitle
-        eyebrow="Visual journey"
-        title="Trail & Camp Gallery"
-        description="Explore the landscapes, camps and memorable views of this trek."
-        icon={ImageIcon}
-      />
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {images.map((image, index) => (
-          <div
-            key={`${index}-${image.slice(0, 30)}`}
-            className={`group relative overflow-hidden rounded-2xl bg-surface-muted ${
-              index === 0 ? 'col-span-2 aspect-[16/9] sm:row-span-2 sm:aspect-auto' : 'aspect-[4/3]'
-            }`}
-          >
-            <img
-              src={image}
-              alt={`${trekName} gallery image ${index + 1}`}
-              loading={index === 0 ? 'eager' : 'lazy'}
-              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-            />
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function FaqSection({ faqs }: { faqs: AnyRecord[] }) {
-  if (!faqs.length) return null;
-
-  return (
-    <section>
-      <SectionTitle
-        eyebrow="Need to know"
-        title="Frequently Asked Questions"
-        description="Everything you need to know before planning your trek."
-        icon={HelpCircle}
-      />
-
-      <div className="space-y-3">
-        {faqs.map((faq, index) => {
-          const question = getText(faq.question ?? faq.que ?? faq.title);
-
-          const answer = getText(faq.answer ?? faq.description ?? faq.content);
-
-          return (
-            <details
-              key={`${question}-${index}`}
-              className="group rounded-2xl border border-border bg-surface transition-all open:border-primary/30 open:shadow-sm"
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 font-semibold text-ink [&::-webkit-details-marker]:hidden">
-                <span className="text-sm leading-6">{question}</span>
-
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-transform group-open:rotate-45">
-                  <span className="text-xl leading-none">+</span>
-                </span>
-              </summary>
-
-              <div className="border-t border-border px-5 py-4">
-                <p className="whitespace-pre-line text-sm leading-7 text-ink-muted">{answer}</p>
-              </div>
-            </details>
-          );
-        })}
-      </div>
-    </section>
-  );
+  try {
+    const response = await fetchTrekById(trekId);
+    const unwrapped = unwrapResponse(response);
+    return unwrapped ? { raw: unwrapped, trekId } : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
   const query = await searchParams;
+  const resolved = await resolveTrekData(slug, query);
 
-  const trekId = Object.keys(query).find((key) => /^[a-f\d]{24}$/i.test(key));
-
-  if (!trekId) {
-    return { title: 'Trek Details | Universal Camper' };
+  if (!resolved) {
+    return buildPageMetadata({
+      title: 'Trek Details | Universal Camper',
+      description: 'Explore guided Himalayan treks, itineraries, difficulty ratings, and departure dates.',
+      path: `/treks/${slug}`,
+    });
   }
 
-  try {
-    const response = await fetchTrekById(trekId);
-    const trek = unwrapResponse(response);
+  const trek = resolved.raw;
+  const name = getText(trek.name) || slug;
+  const description =
+    getText(trek.shortDescription ?? trek.longDescription) ||
+    `Book the ${name} with certified Universal Camper mountain leaders.`;
+  const image = getImageList(trek)[0];
 
-    return {
-      title: `${getText(trek?.name) || slug} | Universal Camper`,
-      description: getText(trek?.shortDescription ?? trek?.longDescription),
-    };
-  } catch {
-    return { title: 'Trek Details | Universal Camper' };
-  }
+  return buildPageMetadata({
+    title: `${name} — Itinerary, Difficulty & Booking`,
+    description,
+    path: `/treks/${slug}`,
+    image,
+    keywords: [name, `${name} trek`, `${name} itinerary`, getText(trek.state?.name), 'Himalayan trek'].filter(
+      Boolean
+    ),
+  });
 }
 
 export default async function TrekDetailsPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
   const query = await searchParams;
+  const resolved = await resolveTrekData(slug, query);
 
-  // Extract MongoDB ID from URL query key:
-  // /treks/brahmatal-trek?6b33962709dbb2db06dec974
-  const trekId = Object.keys(query).find((key) => /^[a-f\d]{24}$/i.test(key));
-
-  if (!trekId) {
+  if (!resolved) {
     notFound();
   }
 
-  let trek: AnyRecord | null = null;
-
-  try {
-    const response = await fetchTrekById(trekId);
-    trek = unwrapResponse(response);
-  } catch (error) {
-    console.error('Trek details API error:', error);
-  }
-
-  if (!trek) {
-    notFound();
-  }
+  const { raw: trek, trekId } = resolved;
+  const normalizedTrek: Trek = normalizeTrekRecord({ ...trek, _id: trekId });
 
   const name = getText(trek.name) || slug;
-
   const region = getText(trek.state?.name ?? trek.region ?? trek.location ?? trek.destination);
-
-  const difficulty = getText(trek.grade ?? trek.difficulty ?? trek.difficultyLevel ?? trek.badge);
-
-  const duration = getDuration(trek);
-
+  const difficulty = formatDifficultyLabel(
+    getText(trek.grade ?? trek.difficulty ?? trek.difficultyLevel)
+  );
+  const durationDays = parseDurationDays(trek);
+  const durationText = getText(trek.duration) || `${durationDays} Days`;
   const altitude = getText(
     trek.maxAltitudeLabel ?? trek.maxAltitude ?? trek.altitude ?? trek.highestAltitude
   );
-
   const shortDescription = getText(trek.shortDescription ?? trek.tagline ?? trek.subtitle);
-
   const overview = getText(trek.longDescription ?? trek.overview ?? trek.description);
-
   const fitnessRequirement = getText(trek.fitnessRequirement ?? trek.fitness ?? trek.fitnessLevel);
-
-  const bestMonths = getText(trek.bestMonths ?? trek.bestTime ?? trek.season ?? trek.months);
-
+  const bestMonths = getText(trek.months ?? trek.bestMonths ?? trek.bestTime ?? trek.season);
   const baseCamp = getText(trek.baseCamp ?? trek.basecamp ?? trek.startingPoint);
-
   const pickupPoint = getText(trek.pickupPoint ?? trek.pickupLocation ?? trek.pickup);
 
-  const price = getValue(trek, [
-    'startingPriceInr',
-    'price',
-    'startingPrice',
-    'discountedPrice',
-    'basePrice',
-    'amount',
-  ]);
-
-  const highlights = getListItems(trek.highlights ?? trek.keyHighlights);
-
-  const inclusions = getListItems(trek.inclusions ?? trek.inclusion ?? trek.included);
-
-  const exclusions = getListItems(trek.exclusions ?? trek.exclusion ?? trek.notIncluded);
-
-  const packingItems = getListItems(
-    trek.thingsToCarry ?? trek.packingEssentials ?? trek.packingList ?? trek.essentials
+  const numericPrice = Number(
+    getValue(trek, ['startingPriceInr', 'price', 'startingPrice', 'discountedPrice', 'basePrice']) ?? 0
   );
+  const unitPriceInr = Number.isFinite(numericPrice) && numericPrice > 0 ? numericPrice : 0;
 
+  const highlights = getArray(trek.highlights ?? trek.keyHighlights)
+    .map((h) => (typeof h === 'object' && h?.key && h?.value ? `${h.key}: ${h.value}` : getText(h)))
+    .filter(Boolean);
+  const inclusions = getListItems(trek.inclusions ?? trek.inclusion ?? trek.included);
+  const exclusions = getListItems(trek.exclusions ?? trek.exclusion ?? trek.notIncluded);
+  const packingItems = getListItems(
+    trek.thingsToCarry ?? trek.thingsToCarryIds ?? trek.packingEssentials ?? trek.packingList
+  );
+  const contentTabs = getArray(trek.contentTabs).filter(
+    (tab) => tab && typeof tab === 'object' && getText(tab.title ?? tab.heading) && getText(tab.content ?? tab.description)
+  );
   const itinerary = getItinerary(trek);
   const faqs = getFaqs(trek);
   const galleryImages = getImageList(trek);
+  const bannerImage = galleryImages[0] || '/images/generated/hero_himalayan_expedition_1796889133929.jpg';
 
-  const bannerImage = getImageSrc(
-    trek.thumbnail ??
-      trek.thumbnailUrl ??
-      trek.heroImage ??
-      trek.bannerImage ??
-      trek.banner ??
-      trek.coverImage
-  );
+  const departures = getArray(trek.departures)
+    .filter((d) => d && typeof d === 'object')
+    .map((d, i) => {
+      const start = getText(d.startDate ?? d.departureDate ?? d.fromDate);
+      const end = getText(d.endDate ?? d.returnDate ?? d.toDate);
+      const depPrice = Number(d.price ?? d.amount ?? NaN);
+      const seats = Number(d.availableSeats ?? d.seats ?? NaN);
+      const label = start
+        ? `${start.slice(0, 10)}${end ? ` to ${end.slice(0, 10)}` : ''}`
+        : `Batch ${i + 1}`;
+      return {
+        id: String(d._id ?? d.id ?? `dep-${i}`),
+        label,
+        date: start ? start.slice(0, 10) : '',
+        price: Number.isFinite(depPrice) && depPrice > 0 ? depPrice : undefined,
+        seats: Number.isFinite(seats) ? Math.max(0, seats) : undefined,
+      };
+    });
 
-  const facts = [
-    { label: 'Duration', value: duration, icon: Clock },
+  const jsonLdTrek: Trek = {
+    ...normalizedTrek,
+    name,
+    overview: overview || shortDescription,
+    difficulty: difficulty || normalizedTrek.grade,
+    heroImage: bannerImage,
+    startingPriceInr: (unitPriceInr > 0 ? unitPriceInr : null) as null,
+    baseCamp: baseCamp || region,
+    faqs,
+    itinerary: itinerary.map((day, idx) => ({
+      day: Number(day.day ?? day.dayNumber ?? idx + 1),
+      title: getText(day.title ?? day.dayTitle ?? day.name) || `Day ${idx + 1}`,
+      summary: getText(day.summary ?? day.description ?? day.content),
+    })),
+  };
+
+  const quickFacts = [
+    { label: 'Duration', value: durationText, icon: Clock },
     { label: 'Max Altitude', value: altitude, icon: Mountain },
     { label: 'Difficulty', value: difficulty, icon: Gauge },
-    { label: 'Best Months', value: bestMonths, icon: Calendar },
+    { label: 'Best Time', value: bestMonths, icon: Calendar },
     { label: 'Base Camp', value: baseCamp, icon: MapPin },
-    { label: 'Pickup Point', value: pickupPoint, icon: Compass },
-  ].filter((fact) => Boolean(fact.value));
+    { label: 'Pickup', value: pickupPoint, icon: Compass },
+  ].filter((f) => Boolean(f.value));
 
   return (
     <>
-      {/* Existing PageBanner component */}
+      <JsonLd data={buildTrekJsonLd(jsonLdTrek)} />
+
       <PageBanner
-        eyebrow={[region, difficulty].filter(Boolean).join(' · ')}
+        eyebrow={[region, difficulty ? `Difficulty: ${difficulty}` : ''].filter(Boolean).join(' · ')}
         title={name}
         subtitle={shortDescription}
         image={bannerImage}
-        imageAlt={name}
+        imageAlt={`${name} — Universal Camper Himalayan Trek`}
         breadcrumbs={[
           { name: 'Home', href: '/' },
           { name: 'Treks', href: '/treks' },
@@ -544,265 +311,273 @@ export default async function TrekDetailsPage({ params, searchParams }: PageProp
         ]}
       />
 
-      {/* Quick Facts */}
-      {facts.length > 0 && (
-        <section className="border-b border-border bg-surface py-6">
-          <div
-            className={`mx-auto grid max-w-[1440px] grid-cols-2 gap-5 px-4 sm:px-6 lg:px-8 ${
-              facts.length >= 6 ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-3'
-            }`}
-          >
-            {facts.map(({ label, value, icon: Icon }) => (
+      {quickFacts.length > 0 && (
+        <section aria-label="Quick trek specifications" className="border-b border-border bg-surface py-6">
+          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-5 px-4 sm:grid-cols-3 sm:px-6 lg:grid-cols-6 lg:px-8">
+            {quickFacts.map(({ label, value, icon: Icon }) => (
               <div key={label} className="min-w-0">
-                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   <Icon className="h-3.5 w-3.5 text-primary" />
                   {label}
                 </span>
-
-                <p className="mt-2 break-words font-display text-sm font-bold text-ink sm:text-base">
+                <p className="mt-1.5 break-words font-display text-sm font-bold text-ink sm:text-base">
                   {value}
                 </p>
               </div>
             ))}
-
-            {price !== undefined && price !== null && price !== '' && (
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-                  Tariff
-                </span>
-
-                <p className="mt-2 font-display text-lg font-bold text-primary">
-                  {getPriceText(price)}
-                </p>
-              </div>
-            )}
           </div>
         </section>
       )}
 
-      {/* Main Content */}
-      <section className="mx-auto grid max-w-[1440px] gap-10 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-14">
-        <div className="min-w-0 space-y-12 lg:col-span-8">
-          {/* Overview */}
+      <section className="mx-auto grid max-w-7xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-14">
+        {/* Main Editorial Content */}
+        <article className="min-w-0 space-y-12 lg:col-span-8">
           {(overview || highlights.length > 0) && (
-            <section>
-              <SectionTitle
-                eyebrow="Discover the experience"
-                title="Trek Overview"
-                description={shortDescription}
-                icon={Compass}
-              />
-
+            <section aria-labelledby="overview-heading">
+              <div className="mb-4 flex items-center gap-2.5">
+                <Compass className="h-5 w-5 text-primary" />
+                <h2 id="overview-heading" className="font-display text-2xl font-bold text-ink">
+                  Trek Overview
+                </h2>
+              </div>
               {overview && (
-                <div className="rounded-2xl border border-border bg-surface p-5 sm:p-7">
-                  <p className="whitespace-pre-line text-sm leading-8 text-ink-muted">{overview}</p>
-                </div>
+                <p className="whitespace-pre-line text-sm leading-8 text-ink-muted sm:text-[15px]">
+                  {overview}
+                </p>
               )}
 
               {highlights.length > 0 && (
-                <div className="mt-7">
-                  <h3 className="mb-4 text-base font-bold text-ink">Key Highlights</h3>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {highlights.map((item, index) => (
-                      <div
-                        key={`${item}-${index}`}
-                        className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4 transition hover:border-primary/30"
+                <div className="mt-6">
+                  <h3 className="mb-3 font-display text-base font-bold text-ink">Key Highlights</h3>
+                  <ul className="grid gap-3 sm:grid-cols-2">
+                    {highlights.map((item, idx) => (
+                      <li
+                        key={`${item}-${idx}`}
+                        className="flex items-start gap-2.5 rounded-xl border border-border bg-surface p-3.5 text-sm text-ink-muted"
                       >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                          <CheckCircle2 className="h-4 w-4 text-primary" />
-                        </div>
-
-                        <p className="text-sm leading-6 text-ink-muted">{item}</p>
-                      </div>
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <span>{item}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
               )}
             </section>
           )}
 
-          {/* Fitness */}
+          {contentTabs.map((tab, idx) => (
+            <section key={idx} className="border-t border-border pt-8">
+              <h2 className="font-display text-xl font-bold text-ink sm:text-2xl">
+                {getText(tab.title ?? tab.heading)}
+              </h2>
+              <p className="mt-3 whitespace-pre-line text-sm leading-8 text-ink-muted">
+                {getText(tab.content ?? tab.description)}
+              </p>
+            </section>
+          ))}
+
           {fitnessRequirement && (
-            <section className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-5 sm:p-7">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10">
-                  <ShieldAlert className="h-5 w-5 text-primary" />
-                </div>
-
-                <h2 className="text-lg font-bold text-ink">Fitness & Preparation Requirement</h2>
+            <section className="rounded-2xl border border-border bg-surface p-6">
+              <div className="flex items-center gap-2.5">
+                <ShieldAlert className="h-5 w-5 text-primary" />
+                <h2 className="font-display text-lg font-bold text-ink">
+                  Fitness &amp; Preparation Requirement
+                </h2>
               </div>
-
-              <p className="mt-4 whitespace-pre-line text-sm leading-7 text-ink-muted">
+              <p className="mt-3 whitespace-pre-line text-sm leading-7 text-ink-muted">
                 {fitnessRequirement}
               </p>
             </section>
           )}
 
-          {/* Itinerary */}
           {itinerary.length > 0 && (
-            <section>
-              <SectionTitle
-                eyebrow="Your journey"
-                title="Day-by-Day Itinerary"
-                description="A detailed look at your trekking journey, day by day."
-                icon={Calendar}
-              />
-
+            <section aria-labelledby="itinerary-heading">
+              <div className="mb-5 flex items-center gap-2.5">
+                <Calendar className="h-5 w-5 text-primary" />
+                <h2 id="itinerary-heading" className="font-display text-2xl font-bold text-ink">
+                  Day-by-Day Itinerary
+                </h2>
+              </div>
               <div className="space-y-4">
-                {itinerary.map((day, index) => (
-                  <ItineraryCard
-                    key={String(day._id ?? day.day ?? day.sequence ?? index)}
-                    day={day}
-                    index={index}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Inclusions / Exclusions */}
-          {(inclusions.length > 0 || exclusions.length > 0) && (
-            <section>
-              <SectionTitle
-                eyebrow="Your package"
-                title="What's Included"
-                description="Know exactly what is covered in your trek package."
-              />
-
-              <div className="grid gap-5 sm:grid-cols-2">
-                {inclusions.length > 0 && (
-                  <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-                    <div className="mb-5 flex items-center gap-3">
-                      <CheckCircle2 className="h-5 w-5 text-primary" />
-                      <h3 className="text-lg font-bold text-ink">Inclusions</h3>
-                    </div>
-
-                    <BulletList items={inclusions} />
-                  </div>
-                )}
-
-                {exclusions.length > 0 && (
-                  <div className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-                    <div className="mb-5 flex items-center gap-3">
-                      <XCircle className="h-5 w-5 text-red-500" />
-                      <h3 className="text-lg font-bold text-ink">Exclusions</h3>
-                    </div>
-
-                    <BulletList items={exclusions} type="cross" />
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-
-          {/* Packing */}
-          {packingItems.length > 0 && (
-            <section className="rounded-2xl border border-border bg-surface p-5 sm:p-7">
-              <SectionTitle
-                eyebrow="Be prepared"
-                title="Essential Gear Checklist"
-                description="Things you should carry for a comfortable trekking experience."
-                icon={Backpack}
-              />
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                {packingItems.map((item, index) => (
-                  <div
-                    key={`${item}-${index}`}
-                    className="flex items-center gap-3 rounded-xl bg-canvas p-3.5"
-                  >
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
-                    <span className="text-sm text-ink-muted">{item}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Gallery */}
-          <Gallery images={galleryImages} trekName={name} />
-
-          {/* FAQs */}
-          <FaqSection faqs={faqs} />
-        </div>
-
-        {/* Sidebar */}
-        <aside className="lg:col-span-4">
-          <div className="space-y-5 lg:sticky lg:top-28">
-            {/* Booking */}
-            {price !== undefined && price !== null && price !== '' && (
-              <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-lg">
-                <div className="bg-primary px-6 py-5 text-white">
-                  <p className="text-xs font-bold uppercase tracking-[0.15em] text-white/75">
-                    Reserve This Expedition
-                  </p>
-
-                  <p className="mt-2 font-display text-3xl font-bold">{getPriceText(price)}</p>
-                </div>
-
-                <div className="p-6">
-                  <Link
-                    href={`/booking?trek=${encodeURIComponent(slug)}&id=${trekId}`}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3.5 text-sm font-bold text-white transition hover:bg-primary-hover"
-                  >
-                    Proceed to Booking
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* Trek Information */}
-            {(region || difficulty || duration || altitude || bestMonths) && (
-              <div className="rounded-2xl border border-border bg-surface p-6">
-                <h3 className="text-base font-bold text-ink">Trek Information</h3>
-
-                <div className="mt-5 space-y-4">
-                  {[
-                    ['Location', region, MapPin],
-                    ['Difficulty', difficulty, Gauge],
-                    ['Duration', duration, Clock],
-                    ['Max Altitude', altitude, Mountain],
-                    ['Best Time', bestMonths, Calendar],
-                  ]
-                    .filter((item) => Boolean(item[1]))
-                    .map(([label, value, Icon]: any) => (
-                      <div key={label} className="flex items-start gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-                          <Icon className="h-4 w-4 text-primary" />
-                        </div>
-
-                        <div>
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-                            {label}
-                          </p>
-
-                          <p className="mt-1 text-sm font-semibold text-ink">{value}</p>
-                        </div>
+                {itinerary.map((day, idx) => {
+                  const dayNum = getText(day.day ?? day.dayNumber ?? day.sequence) || String(idx + 1);
+                  const title = getText(day.title ?? day.dayTitle ?? day.name);
+                  const desc = getText(day.summary ?? day.description ?? day.content);
+                  const alt = getText(day.altitudeFt ?? day.altitude ?? day.elevation);
+                  const dist = getText(day.distance ?? day.distanceKm);
+                  return (
+                    <div
+                      key={`${dayNum}-${idx}`}
+                      className="flex gap-4 rounded-xl border border-border bg-surface p-5"
+                    >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-xs font-bold tabular-nums text-white">
+                        {dayNum}
                       </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h3 className="font-display text-base font-bold text-ink">
+                            Day {dayNum}: {title || 'Trail Day'}
+                          </h3>
+                          {(alt || dist) && (
+                            <span className="flex items-center gap-2 text-xs text-ink-muted">
+                              {alt && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Mountain className="h-3.5 w-3.5 text-primary" />
+                                  {alt}
+                                </span>
+                              )}
+                              {dist && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Route className="h-3.5 w-3.5 text-primary" />
+                                  {dist}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        {desc && (
+                          <p className="mt-2 whitespace-pre-line text-sm leading-7 text-ink-muted">
+                            {desc}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {(inclusions.length > 0 || exclusions.length > 0) && (
+            <section className="grid gap-5 sm:grid-cols-2">
+              {inclusions.length > 0 && (
+                <div className="rounded-2xl border border-border bg-surface p-6">
+                  <h2 className="mb-4 flex items-center gap-2 font-display text-lg font-bold text-ink">
+                    <CheckCircle2 className="h-5 w-5 text-primary" />
+                    Inclusions
+                  </h2>
+                  <ul className="space-y-2.5">
+                    {inclusions.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-sm text-ink-muted">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                        <span>{item}</span>
+                      </li>
                     ))}
+                  </ul>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* Custom Trek */}
+              {exclusions.length > 0 && (
+                <div className="rounded-2xl border border-border bg-surface p-6">
+                  <h2 className="mb-4 flex items-center gap-2 font-display text-lg font-bold text-ink">
+                    <XCircle className="h-5 w-5 text-red-500" />
+                    Exclusions
+                  </h2>
+                  <ul className="space-y-2.5">
+                    {exclusions.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5 text-sm text-ink-muted">
+                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
+          {packingItems.length > 0 && (
+            <section className="rounded-2xl border border-border bg-surface p-6">
+              <h2 className="mb-4 flex items-center gap-2 font-display text-xl font-bold text-ink">
+                <Backpack className="h-5 w-5 text-primary" />
+                Essential Gear Checklist
+              </h2>
+              <ul className="grid gap-2.5 sm:grid-cols-2">
+                {packingItems.map((item, idx) => (
+                  <li key={idx} className="flex items-center gap-2.5 text-sm text-ink-muted">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {galleryImages.length > 1 && (
+            <section aria-labelledby="gallery-heading">
+              <h2 id="gallery-heading" className="mb-4 flex items-center gap-2 font-display text-2xl font-bold text-ink">
+                <ImageIcon className="h-5 w-5 text-primary" />
+                Trail &amp; Camp Gallery
+              </h2>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {galleryImages.map((img, idx) => (
+                  <div
+                    key={`${idx}-${img.slice(0, 24)}`}
+                    className={`overflow-hidden rounded-xl bg-surface-muted ${
+                      idx === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-[4/3]'
+                    }`}
+                  >
+                    <img
+                      src={img}
+                      alt={`${name} trail view ${idx + 1}`}
+                      loading={idx === 0 ? 'eager' : 'lazy'}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {faqs.length > 0 && (
+            <section aria-labelledby="trek-faq-heading">
+              <h2 id="trek-faq-heading" className="mb-4 flex items-center gap-2 font-display text-2xl font-bold text-ink">
+                <HelpCircle className="h-5 w-5 text-primary" />
+                Frequently Asked Questions
+              </h2>
+              <div className="space-y-3">
+                {faqs.map((faq, idx) => (
+                  <details
+                    key={idx}
+                    className="group rounded-xl border border-border bg-surface open:border-primary/40"
+                  >
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                      <span>{faq.question}</span>
+                      <span className="text-lg text-primary transition-transform group-open:rotate-45">
+                        +
+                      </span>
+                    </summary>
+                    <p className="border-t border-border px-5 py-4 text-sm leading-7 text-ink-muted">
+                      {faq.answer}
+                    </p>
+                  </details>
+                ))}
+              </div>
+            </section>
+          )}
+        </article>
+
+        {/* Sticky Sidebar Actions */}
+        <aside className="lg:col-span-4">
+          <div className="space-y-5 lg:sticky lg:top-24">
+            <TrekDetailActions
+              trek={jsonLdTrek}
+              unitPriceInr={unitPriceInr}
+              durationDays={durationDays}
+              departures={departures}
+            />
+
             <div className="rounded-2xl border border-border bg-surface p-6">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10">
-                <Compass className="h-5 w-5 text-primary" />
-              </div>
-
-              <h3 className="mt-4 text-lg font-bold text-ink">Need a Custom Trek Plan?</h3>
-
-              <p className="mt-2 text-sm leading-6 text-ink-muted">
-                Plan a private departure with your preferred dates and group.
+              <h3 className="font-display text-base font-bold text-ink">Need a Custom Departure?</h3>
+              <p className="mt-1.5 text-sm leading-6 text-ink-muted">
+                Organize a private batch for your family, friends, school, or corporate team.
               </p>
-
               <Link
-                href={`/tours/customized?trek=${encodeURIComponent(slug)}&id=${trekId}`}
-                className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-primary px-4 py-3 text-sm font-bold text-primary transition hover:bg-primary hover:text-white"
+                href={`/tours/customized?trek=${encodeURIComponent(slug)}`}
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-primary px-4 py-2.5 text-sm font-semibold text-primary transition hover:bg-primary hover:text-white"
               >
-                Customize Your Trek
+                Request Custom Dates
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>

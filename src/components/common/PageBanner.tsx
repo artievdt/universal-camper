@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { JsonLd } from '@/components/common/JsonLd';
 import { buildBreadcrumbJsonLd } from '@/lib/seo';
+import { getImageUrl } from '@/lib/helper';
 
 export interface BreadcrumbItem {
   name: string;
@@ -12,10 +13,12 @@ interface PageBannerProps {
   title: string;
   subtitle: string;
   eyebrow?: string;
-  image: string;
+  image?: string;
   imageAlt: string;
   breadcrumbs: BreadcrumbItem[];
 }
+
+const DEFAULT_BANNER = '/images/generated/hero_himalayan_expedition_1796889133929.jpg';
 
 export function PageBanner({
   title,
@@ -25,13 +28,17 @@ export function PageBanner({
   imageAlt,
   breadcrumbs,
 }: PageBannerProps) {
+  const safeImage = getImageUrl(image) || DEFAULT_BANNER;
+
   return (
     <section className="relative overflow-hidden bg-primary-dark text-white">
       <JsonLd data={buildBreadcrumbJsonLd(breadcrumbs)} />
       <div className="absolute inset-0">
         <img
-          src={image}
+          src={safeImage}
           alt={imageAlt}
+          loading="eager"
+          referrerPolicy="no-referrer"
           className="h-full w-full object-cover object-center opacity-45"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-primary-dark via-primary-dark/70 to-primary-dark/50" />
@@ -45,7 +52,7 @@ export function PageBanner({
           {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
             return (
-              <span key={idx} className="inline-flex items-center gap-1.5">
+              <span key={`${crumb.href}-${idx}`} className="inline-flex items-center gap-1.5">
                 {idx > 0 && <ChevronRight className="h-3.5 w-3.5 text-secondary" />}
                 {isLast ? (
                   <span className="font-medium text-white" aria-current="page">
@@ -62,16 +69,18 @@ export function PageBanner({
         </nav>
 
         {eyebrow && (
-          <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-secondary">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-secondary">
             {eyebrow}
           </p>
         )}
-        <h1 className="mt-2 max-w-3xl text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">
+        <h1 className="mt-2 max-w-3xl font-display text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl">
           {title}
         </h1>
-        <p className="mt-3 max-w-2xl text-base leading-relaxed text-secondary-light sm:text-lg">
-          {subtitle}
-        </p>
+        {subtitle && (
+          <p className="mt-3 max-w-2xl text-base leading-relaxed text-secondary-light sm:text-lg">
+            {subtitle}
+          </p>
+        )}
       </div>
     </section>
   );

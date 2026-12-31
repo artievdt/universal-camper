@@ -4,12 +4,11 @@ import { notFound } from 'next/navigation';
 import { CheckCircle2, Compass } from 'lucide-react';
 import { PageBanner } from '@/components/common/PageBanner';
 import { EnquiryForm } from '@/components/forms/EnquiryForm';
-import { getAllTours, getTourBySlug } from '@/lib/repositories/content.repository';
+import { getTourProgramBySlug, TOUR_PROGRAMS } from '@/lib/config/site';
 import { buildPageMetadata } from '@/lib/seo';
 
 export async function generateStaticParams() {
-  const tours = await getAllTours();
-  return tours.map((t) => ({ slug: t.slug }));
+  return TOUR_PROGRAMS.map((t) => ({ slug: t.slug }));
 }
 
 export async function generateMetadata({
@@ -18,7 +17,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const tour = await getTourBySlug(slug);
+  const tour = getTourProgramBySlug(slug);
   if (!tour) {
     return buildPageMetadata({
       title: 'Tours & Customization',
@@ -44,12 +43,12 @@ export default async function TourPage({
 }) {
   const { slug } = await params;
   const { trek } = await searchParams;
-  const tour = await getTourBySlug(slug);
+  const tour = getTourProgramBySlug(slug);
   if (!tour) {
     notFound();
   }
 
-  const allTours = await getAllTours();
+  const allTours = TOUR_PROGRAMS;
 
   return (
     <>

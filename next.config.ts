@@ -2,6 +2,8 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  output: 'standalone',
+
   allowedDevOrigins: [
     'ais-dev-2vbb43hiiaguvg5hknpavn-288360464315.asia-southeast1.run.app',
     'ais-pre-2vbb43hiiaguvg5hknpavn-288360464315.asia-southeast1.run.app',

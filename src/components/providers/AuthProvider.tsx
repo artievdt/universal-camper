@@ -1,6 +1,25 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  type ReactNode,
+} from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  fetchCurrentProfile,
+  loginCustomer,
+  logoutAccount,
+  signupCustomer,
+  updateCustomerProfile,
+  type LoginPayload,
+  type SignupPayload,
+  type UpdateProfilePayload,
+} from '@/lib/services/auth.service';
+import { fetchMyBookings } from '@/lib/services/booking.service';
+import { syncGuestCartToServer } from '@/lib/services/cart.service';
 import { syncGuestWishlistToServer } from '@/lib/services/wishlist.service';
 import type { BookingRecord, UserProfile } from '@/types/domain';
 
@@ -9,6 +28,9 @@ interface AuthContextValue {
   bookings: BookingRecord[];
   token: string | null;
   isLoading: boolean;
+  login: (payload: LoginPayload) => Promise<UserProfile>;
+  signup: (payload: SignupPayload) => Promise<{ message: string; signedIn: boolean }>;
+  updateProfile: (payload: UpdateProfilePayload) => Promise<UserProfile>;
   refreshSession: (overrideToken?: string | null) => Promise<void>;
   setAuthenticatedSession: (user: UserProfile, token: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -18,41 +40,36 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  // Keep access token strictly in React memory (never localStorage/sessionStorage).
   const [user, setUser] = useState<UserProfile | null>(null);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [token, setToken] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
 
   const getAuthHeaders = useCallback((): HeadersInit => {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
+    return token ? { Authorization: `Bearer ${token}` } : {};
   }, [token]);
 
   const refreshSession = useCallback(
     async (overrideToken?: string | null) => {
-      try {
-        const activeToken = overrideToken !== undefined ? overrideToken : token;
-        const res = await fetch('/api/account', {
-          credentials: 'include',
-          headers: activeToken ? { Authorization: `Bearer ${activeToken}` } : undefined,
-        });
-        if (!res.ok) {
-          setUser(null);
-          setBookings([]);
-          return;
-        }
-        const data = (await res.json()) as {
-          user: UserProfile;
-          bookings: BookingRecord[];
-        };
-        setUser(data.user);
-        setBookings(data.bookings || []);
-      } catch {
+      const activeToken = overrideToken !== undefined ? overrideToken : token;
+      if (!activeToken) {
         setUser(null);
         setBookings([]);
+        return;
+      }
+
+      setIsLoading(true);
+      try {
+        const [profile, remoteBookings] = await Promise.all([
+          fetchCurrentProfile(activeToken),
+          fetchMyBookings(activeToken),
+        ]);
+        if (profile) {
+          setUser(profile);
+        }
+        setBookings(remoteBookings);
       } finally {
         setIsLoading(false);
       }
@@ -60,63 +77,90 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [token]
   );
 
-  useEffect(() => {
-    let active = true;
-    fetch('/api/account', { credentials: 'include' })
-      .then(async (res) => {
-        if (!active) return;
-        if (!res.ok) {
-          setUser(null);
-          setBookings([]);
-          return;
-        }
-        const data = (await res.json()) as {
-          user: UserProfile;
-          bookings: BookingRecord[];
-        };
-        if (active) {
-          setUser(data.user);
-          setBookings(data.bookings || []);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setUser(null);
-          setBookings([]);
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const setAuthenticatedSession = useCallback(
     async (nextUser: UserProfile, nextToken: string) => {
       setUser(nextUser);
       setToken(nextToken);
+
       try {
-        await syncGuestWishlistToServer(nextToken);
+        await Promise.allSettled([
+          syncGuestWishlistToServer(nextToken),
+          syncGuestCartToServer(nextToken),
+        ]);
       } catch {
-        // Keep login flow resilient if wishlist sync fails.
+        // Keep login flow resilient if sync fails.
       }
-      await refreshSession(nextToken);
+
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['wishlist'] }),
+        queryClient.invalidateQueries({ queryKey: ['cart'] }),
+        queryClient.invalidateQueries({ queryKey: ['faqs'] }),
+      ]);
+
+      try {
+        const remoteBookings = await fetchMyBookings(nextToken);
+        setBookings(remoteBookings);
+      } catch {
+        setBookings([]);
+      }
     },
-    [refreshSession]
+    [queryClient]
+  );
+
+  const login = useCallback(
+    async (payload: LoginPayload): Promise<UserProfile> => {
+      setIsLoading(true);
+      try {
+        const session = await loginCustomer(payload);
+        await setAuthenticatedSession(session.user, session.accessToken);
+        return session.user;
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [setAuthenticatedSession]
+  );
+
+  const signup = useCallback(
+    async (payload: SignupPayload): Promise<{ message: string; signedIn: boolean }> => {
+      setIsLoading(true);
+      try {
+        const result = await signupCustomer(payload);
+        if (result.accessToken) {
+          await setAuthenticatedSession(result.user, result.accessToken);
+          return { message: result.message, signedIn: true };
+        }
+        return { message: result.message, signedIn: false };
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [setAuthenticatedSession]
+  );
+
+  const updateProfile = useCallback(
+    async (payload: UpdateProfilePayload): Promise<UserProfile> => {
+      if (!token) {
+        throw new Error('Please sign in to update your profile.');
+      }
+      const updated = await updateCustomerProfile(payload, token);
+      setUser((prev) => ({ ...(prev ?? updated), ...updated }));
+      return updated;
+    },
+    [token]
   );
 
   const logout = useCallback(async () => {
-    await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'include',
-    });
+    const activeToken = token;
     setUser(null);
     setToken(null);
     setBookings([]);
-  }, []);
+    await logoutAccount(activeToken);
+    await Promise.allSettled([
+      queryClient.invalidateQueries({ queryKey: ['wishlist'] }),
+      queryClient.invalidateQueries({ queryKey: ['cart'] }),
+    ]);
+  }, [token, queryClient]);
 
   return (
     <AuthContext.Provider
@@ -125,6 +169,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         bookings,
         token,
         isLoading,
+        login,
+        signup,
+        updateProfile,
         refreshSession,
         setAuthenticatedSession,
         logout,

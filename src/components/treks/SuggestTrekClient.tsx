@@ -1,141 +1,162 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-import { Compass, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { Compass, RotateCcw, Search } from 'lucide-react';
+import { CommonDropdown } from '@/components/common/CommonDropdown';
 import { TrekCard } from '@/components/treks/TrekCard';
+import {
+  TREK_DURATION_OPTIONS,
+  TREK_GRADE_OPTIONS,
+  TREK_MONTH_OPTIONS,
+  TREK_SEASON_OPTIONS,
+} from '@/lib/options';
+import { fetchFilteredTreks } from '@/lib/services/trek.service';
 import type { Trek } from '@/types/domain';
 
 export function SuggestTrekClient() {
-  const [season, setSeason] = useState('Winter');
-  const [experience, setExperience] = useState('Easy-Moderate');
-  const [duration, setDuration] = useState('4-to-6-days');
-  const [region, setRegion] = useState('');
+  const [month, setMonth] = useState('');
+  const [season, setSeason] = useState('');
+  const [grade, setGrade] = useState('');
+  const [duration, setDuration] = useState('');
+  const [results, setResults] = useState<Trek[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const queryString = new URLSearchParams(
-    Object.entries({
-      season,
-      difficulty: experience,
-      duration,
-      location: region,
-    }).filter(([, v]) => Boolean(v))
-  ).toString();
+  const handleSuggest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetchFilteredTreks({
+        month: month || undefined,
+        season: season || undefined,
+        grade: grade || undefined,
+        duration: duration || undefined,
+        page: 1,
+        limit: 9,
+      });
+      setResults(res.treks);
+    } catch {
+      setError('Unable to fetch matching treks right now. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const { data, isFetching } = useQuery<{ treks: Trek[]; total: number }>({
-    queryKey: ['suggest-trek', queryString],
-    queryFn: async () => {
-      const res = await fetch(`/api/treks?${queryString}`);
-      if (!res.ok) throw new Error('Failed to load recommendations');
-      return (await res.json()) as { treks: Trek[]; total: number };
-    },
-  });
-
-  const matches = data?.treks ?? [];
+  const handleReset = () => {
+    setMonth('');
+    setSeason('');
+    setGrade('');
+    setDuration('');
+    setResults(null);
+    setError('');
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-      <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary">
-          <Sparkles className="h-4 w-4" />
-          <span>4-Step Route Matcher</span>
+      <form
+        onSubmit={(e) => void handleSuggest(e)}
+        className="rounded-2xl border border-border bg-surface p-6 shadow-sm sm:p-8"
+      >
+        <div className="flex items-center gap-2.5 border-b border-border pb-4">
+          <Compass className="h-5 w-5 text-primary" />
+          <h2 className="font-display text-xl font-bold text-ink">Tell Us Your Preferences</h2>
         </div>
-        <h2 className="mt-2 text-2xl font-bold text-ink">
-          Tell Us When You Travel &amp; Your Fitness Experience
-        </h2>
 
         <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-xs font-semibold text-ink-muted">
-              1. Preferred Season
-            </label>
-            <select
+            <label className="mb-1.5 block text-xs font-semibold text-ink">Preferred Month</label>
+            <CommonDropdown
+              ariaLabel="Preferred month"
+              placeholder="Any Month"
+              options={TREK_MONTH_OPTIONS}
+              value={month}
+              onChange={setMonth}
+              clearable
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-ink">Season Vibe</label>
+            <CommonDropdown
+              ariaLabel="Season vibe"
+              placeholder="Any Season"
+              options={TREK_SEASON_OPTIONS}
               value={season}
-              onChange={(e) => setSeason(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-            >
-              <option value="Winter">Winter (Dec – Feb)</option>
-              <option value="Spring">Spring (Mar – Apr)</option>
-              <option value="Summer">Summer (May – Jun)</option>
-              <option value="Monsoon">Monsoon (Jul – Sep)</option>
-              <option value="Autumn">Autumn (Sep – Nov)</option>
-            </select>
+              onChange={setSeason}
+              clearable
+            />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-ink-muted">
-              2. Fitness / Experience
-            </label>
-            <select
-              value={experience}
-              onChange={(e) => setExperience(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-            >
-              <option value="Easy">First-Timer (Easy)</option>
-              <option value="Easy-Moderate">Fit Beginner (Easy-Moderate)</option>
-              <option value="Moderate">Prior Trekker (Moderate)</option>
-              <option value="Difficult">High-Altitude Veteran (Difficult)</option>
-            </select>
+            <label className="mb-1.5 block text-xs font-semibold text-ink">Difficulty</label>
+            <CommonDropdown
+              ariaLabel="Difficulty level"
+              placeholder="Any Difficulty"
+              options={TREK_GRADE_OPTIONS}
+              value={grade}
+              onChange={setGrade}
+              clearable
+            />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-ink-muted">3. Time Window</label>
-            <select
+            <label className="mb-1.5 block text-xs font-semibold text-ink">Duration</label>
+            <CommonDropdown
+              ariaLabel="Trip duration"
+              placeholder="Any Duration"
+              options={TREK_DURATION_OPTIONS}
               value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-            >
-              <option value="">Any Trip Length</option>
-              <option value="weekend">Short Break (2–3 Days)</option>
-              <option value="4-to-6-days">Standard Week (4–6 Days)</option>
-              <option value="7-plus-days">Long Expedition (7+ Days)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-ink-muted">
-              4. Region Preference
-            </label>
-            <select
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-            >
-              <option value="">Anywhere in India or Nepal</option>
-              <option value="uttarakhand">Uttarakhand</option>
-              <option value="himachal-pradesh">Himachal Pradesh</option>
-              <option value="jammu-kashmir">Jammu &amp; Kashmir</option>
-              <option value="west-bengal">West Bengal</option>
-              <option value="nepal">Nepal</option>
-            </select>
+              onChange={setDuration}
+              clearable
+            />
           </div>
         </div>
-      </div>
 
-      <div className="mt-10">
-        <div className="mb-6 flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-xl font-bold text-ink">
-            <Compass className="h-5 w-5 text-primary" />
-            <span>
-              {isFetching ? 'Finding matching treks...' : `Recommended Routes (${matches.length})`}
-            </span>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
+          >
+            <Search className="h-4 w-4" />
+            <span>{loading ? 'Finding matches...' : 'Suggest Matching Treks'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleReset}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-3 text-sm font-semibold text-ink-muted hover:text-ink"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>Reset</span>
+          </button>
+        </div>
+
+        {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+      </form>
+
+      {results !== null && (
+        <div className="mt-12">
+          <h3 className="font-display text-2xl font-bold text-ink">
+            {results.length > 0
+              ? `Recommended Treks (${results.length})`
+              : 'No exact match found'}
           </h3>
-        </div>
-
-        {matches.length > 0 ? (
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {matches.map((trek) => (
-              <TrekCard key={trek._id} trek={trek} />
-            ))}
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-border bg-surface p-10 text-center">
-            <p className="text-sm text-ink-muted">
-              No exact match for that combination—try setting Time Window to &ldquo;Any Trip
-              Length&rdquo; or broadening Region Preference.
+          {results.length > 0 ? (
+            <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {results.map((trek) => (
+                <TrekCard key={trek._id} trek={trek} />
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-ink-muted">
+              Try loosening one preference such as month or difficulty to uncover more Himalayan
+              routes.
             </p>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

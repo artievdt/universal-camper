@@ -1,39 +1,33 @@
-import Script from 'next/script';
 import { Suspense } from 'react';
-
 import { BookingClient } from '@/components/booking/BookingClient';
 import { PageBanner } from '@/components/common/PageBanner';
-import { getAllTreks } from '@/lib/repositories/trek.repository';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata = buildPageMetadata({
-  title: 'Book Your Trek | Razorpay Online Reservation',
+  title: 'Checkout & Booking | Universal Camper',
   description:
-    'Reserve an upcoming Universal Camper Himalayan departure with transparent GST pricing and secure Razorpay payment verification.',
+    'Complete your Himalayan trek reservation, enter traveller details, add optional pickup or offloading, and confirm your booking.',
   path: '/booking',
+  noIndex: true,
 });
 
-export default async function BookingPage() {
-  const initialTreks = await getAllTreks();
-
+export default function BookingPage() {
   return (
     <>
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
-
       <PageBanner
-        eyebrow="Online Trek Reservation"
-        title="Book Your Himalayan Departure"
-        subtitle="Select your departure batch, confirm participant & emergency details, and complete secure payment via Razorpay."
-        image="/images/official/expedition-ebc-5364m.jpg"
-        imageAlt="Universal Camper trekkers at Everest Base Camp"
+        eyebrow="Secure Checkout"
+        title="Complete Your Trek Booking"
+        subtitle="Review your selected departures, enter traveller details, and reserve your spot on the trail."
+        image="/images/generated/hero_himalayan_expedition_1796889133929.jpg"
+        imageAlt="Universal Camper trek booking checkout"
         breadcrumbs={[
           { name: 'Home', href: '/' },
-          { name: 'Book Now', href: '/booking' },
+          { name: 'Trek Bag', href: '/cart' },
+          { name: 'Booking', href: '/booking' },
         ]}
       />
-
-      <Suspense fallback={null}>
-        <BookingClient initialTreks={initialTreks} />
+      <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-12 text-sm text-ink-muted">Loading checkout...</div>}>
+        <BookingClient />
       </Suspense>
     </>
   );

@@ -2,38 +2,23 @@
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  Calendar,
-  Clock,
-  Compass,
-  Gauge,
-  MapPin,
-  RotateCcw,
-  Search,
-  SlidersHorizontal,
-  SunSnow,
-  X,
-} from 'lucide-react';
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
-import { TrekCard } from '@/components/treks/TrekCard';
+import { Compass, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CommonDropdown } from '@/components/common/CommonDropdown';
-import { PageLoader } from '../common/PageLoader';
-
+import { InfiniteScrollSentinel } from '@/components/common/InfiniteScrollSentinel';
+import { PageLoader } from '@/components/common/PageLoader';
+import { TrekCard } from '@/components/treks/TrekCard';
+import { TrekFilterPanel, type TrekFilterValues } from '@/components/treks/TrekFilterPanel';
+import { TrekSort } from '@/lib/enums';
 import {
+  TREK_DURATION_OPTIONS,
+  TREK_GRADE_OPTIONS,
   TREK_MONTH_OPTIONS,
   TREK_SEASON_OPTIONS,
-  TREK_GRADE_OPTIONS,
-  TREK_DURATION_OPTIONS,
   TREK_SORT_OPTIONS,
   formatOptionLabel,
 } from '@/lib/options';
-
-import { TrekSort } from '@/lib/enums';
-
 import { fetchFilteredTreks, fetchTrekLocations } from '@/lib/services/trek.service';
-
 import type { Trek } from '@/types/domain';
 
 const PAGE_LIMIT = 12;
@@ -42,78 +27,41 @@ export function TrekCatalogClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const initialQuery = searchParams.get('q') ?? searchParams.get('search') ?? '';
 
-  /* =======================================================
-     FILTER STATES
-  ======================================================= */
+  const [values, setValues] = useState<TrekFilterValues>({
+    q: initialQuery,
+    month: searchParams.get('month') ?? '',
+    season: searchParams.get('season') ?? '',
+    location: searchParams.get('location') ?? '',
+    grade: searchParams.get('grade') ?? searchParams.get('difficulty') ?? '',
+    duration: searchParams.get('duration') ?? '',
+    sort: (searchParams.get('sort') as TrekSort) || TrekSort.FEATURED,
+  });
+  const [appliedQ, setAppliedQ] = useState(initialQuery);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [q, setQ] = useState(searchParams.get('q') ?? '');
-  const [appliedQ, setAppliedQ] = useState(searchParams.get('q') ?? '');
-
-  const [month, setMonth] = useState(searchParams.get('month') ?? '');
-
-  const [season, setSeason] = useState(searchParams.get('season') ?? '');
-
-  const [location, setLocation] = useState(searchParams.get('location') ?? '');
-
-  const [grade, setGrade] = useState(searchParams.get('grade') ?? '');
-
-  const [duration, setDuration] = useState(searchParams.get('duration') ?? '');
-
-  const [sort, setSort] = useState<TrekSort>(
-    (searchParams.get('sort') as TrekSort) || TrekSort.FEATURED
-  );
-
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-
-  /* =======================================================
-     DYNAMIC LOCATION API
-     GET /api/v1/treks/locations
-  ======================================================= */
-
-  const {
-    data: locationOptions = [],
-    isLoading: isLocationsLoading,
-    isError: isLocationsError,
-  } = useQuery({
+  const { data: locationOptions = [], isLoading: isLocationsLoading } = useQuery({
     queryKey: ['trek-locations'],
     queryFn: ({ signal }) => fetchTrekLocations(signal),
     staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
   });
-
-  /* =======================================================
-     URL QUERY PARAMETERS
-  ======================================================= */
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
-
-    if (appliedQ.trim()) {
-      params.set('q', appliedQ.trim());
-    }
-
-    if (month) params.set('month', month);
-    if (season) params.set('season', season);
-    if (location) params.set('location', location);
-    if (grade) params.set('grade', grade);
-    if (duration) params.set('duration', duration);
-
-    if (sort && sort !== TrekSort.FEATURED) {
-      params.set('sort', sort);
-    }
-
+    if (appliedQ.trim()) params.set('q', appliedQ.trim());
+    if (values.month) params.set('month', values.month);
+    if (values.season) params.set('season', values.season);
+    if (values.location) params.set('location', values.location);
+    if (values.grade) params.set('grade', values.grade);
+    if (values.duration) params.set('duration', values.duration);
+    if (values.sort && values.sort !== TrekSort.FEATURED) params.set('sort', values.sort);
     return params.toString();
-  }, [appliedQ, month, season, location, grade, duration, sort]);
+  }, [appliedQ, values.month, values.season, values.location, values.grade, values.duration, values.sort]);
 
   useEffect(() => {
     router.replace(queryString ? `/treks?${queryString}` : '/treks', { scroll: false });
   }, [queryString, router]);
-
-  /* =======================================================
-     INFINITE TREK QUERY
-  ======================================================= */
 
   const {
     data,
@@ -127,507 +75,358 @@ export function TrekCatalogClient() {
     refetch,
   } = useInfiniteQuery({
     queryKey: ['treks-catalog', queryString],
-
     initialPageParam: 1,
-
     queryFn: ({ pageParam, signal }) =>
       fetchFilteredTreks(
         {
           q: appliedQ,
-          month,
-          season,
-          location,
-          grade,
-          duration,
-          sort,
+          month: values.month,
+          season: values.season,
+          location: values.location,
+          grade: values.grade,
+          duration: values.duration,
+          sort: values.sort,
           page: pageParam,
           limit: PAGE_LIMIT,
         },
         signal
       ),
-
     getNextPageParam: (lastPage) => (lastPage.hasNextPage ? lastPage.page + 1 : undefined),
-
     staleTime: 60 * 1000,
   });
 
-  /* =======================================================
-     FLATTEN TREK PAGES
-  ======================================================= */
-
   const treks = useMemo(() => {
-    const allTreks = data?.pages.flatMap((page) => page.treks) ?? [];
-
-    const uniqueTreks = new Map<string, Trek>();
-
-    allTreks.forEach((trek) => {
-      uniqueTreks.set(trek._id, trek);
-    });
-
-    return Array.from(uniqueTreks.values());
+    const all = data?.pages.flatMap((p) => p.treks) ?? [];
+    const unique = new Map<string, Trek>();
+    all.forEach((trek) => unique.set(trek._id, trek));
+    return Array.from(unique.values());
   }, [data]);
 
   const totalTreks = data?.pages[0]?.total ?? 0;
 
-  /* =======================================================
-     LOAD NEXT PAGE
-  ======================================================= */
-
-  const handleLoadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-
-  useEffect(() => {
-    const element = loadMoreRef.current;
-
-    if (!element || !hasNextPage || isFetchingNextPage || isLoading || isError) {
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          handleLoadMore();
-        }
-      },
-      {
-        root: null,
-        rootMargin: '300px',
-        threshold: 0,
+  const handleFieldChange = useCallback(
+    <K extends keyof TrekFilterValues>(key: K, value: TrekFilterValues[K]) => {
+      setValues((prev) => ({ ...prev, [key]: value }));
+      if (key === 'q' && value === '') {
+        setAppliedQ('');
       }
-    );
+    },
+    []
+  );
 
-    observer.observe(element);
-
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, isLoading, isError, handleLoadMore]);
-
-  /* =======================================================
-     RESET FILTERS
-  ======================================================= */
+  const handleSearchSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      setAppliedQ(values.q.trim());
+    },
+    [values.q]
+  );
 
   const resetFilters = useCallback(() => {
-    setQ('');
+    setValues({
+      q: '',
+      month: '',
+      season: '',
+      location: '',
+      grade: '',
+      duration: '',
+      sort: TrekSort.FEATURED,
+    });
     setAppliedQ('');
-    setMonth('');
-    setSeason('');
-    setLocation('');
-    setGrade('');
-    setDuration('');
-    setSort(TrekSort.FEATURED);
-
-    router.replace('/treks', { scroll: false });
-  }, [router]);
-
-  /* =======================================================
-     ACTIVE FILTER CHIPS
-  ======================================================= */
+  }, []);
 
   const activeFilters = useMemo(() => {
-    const chips: {
-      key: string;
-      label: string;
-      clear: () => void;
-    }[] = [];
-
+    const chips: { key: string; label: string; clear: () => void }[] = [];
     if (appliedQ.trim()) {
       chips.push({
         key: 'q',
-        label: `"${appliedQ.trim()}"`,
+        label: `“${appliedQ.trim()}”`,
         clear: () => {
-          setQ('');
+          setValues((prev) => ({ ...prev, q: '' }));
           setAppliedQ('');
         },
       });
     }
-
-    if (location) {
-      const found = locationOptions.find((option) => option.value === location);
-
+    if (values.location) {
+      const found = locationOptions.find((o) => o.value === values.location);
       chips.push({
         key: 'location',
-        label: found?.label ?? formatOptionLabel(location),
-        clear: () => setLocation(''),
+        label: found?.label ?? formatOptionLabel(values.location),
+        clear: () => handleFieldChange('location', ''),
       });
     }
-
-    if (month) {
-      const found = TREK_MONTH_OPTIONS.find((option) => option.value === month);
-
+    if (values.month) {
+      const found = TREK_MONTH_OPTIONS.find((o) => o.value === values.month);
       chips.push({
         key: 'month',
-        label: found?.label ?? formatOptionLabel(month),
-        clear: () => setMonth(''),
+        label: found?.label ?? formatOptionLabel(values.month),
+        clear: () => handleFieldChange('month', ''),
       });
     }
-
-    if (season) {
-      const found = TREK_SEASON_OPTIONS.find((option) => option.value === season);
-
+    if (values.season) {
+      const found = TREK_SEASON_OPTIONS.find((o) => o.value === values.season);
       chips.push({
         key: 'season',
-        label: found?.label ?? formatOptionLabel(season),
-        clear: () => setSeason(''),
+        label: found?.label ?? formatOptionLabel(values.season),
+        clear: () => handleFieldChange('season', ''),
       });
     }
-
-    if (grade) {
-      const found = TREK_GRADE_OPTIONS.find((option) => option.value === grade);
-
+    if (values.grade) {
+      const found = TREK_GRADE_OPTIONS.find((o) => o.value === values.grade);
       chips.push({
         key: 'grade',
-        label: found?.label ?? formatOptionLabel(grade),
-        clear: () => setGrade(''),
+        label: `Difficulty: ${found?.label ?? formatOptionLabel(values.grade)}`,
+        clear: () => handleFieldChange('grade', ''),
       });
     }
-
-    if (duration) {
-      const found = TREK_DURATION_OPTIONS.find((option) => option.value === duration);
-
+    if (values.duration) {
+      const found = TREK_DURATION_OPTIONS.find((o) => o.value === values.duration);
       chips.push({
         key: 'duration',
-        label: found?.label ?? formatOptionLabel(duration),
-        clear: () => setDuration(''),
+        label: found?.label ?? formatOptionLabel(values.duration),
+        clear: () => handleFieldChange('duration', ''),
       });
     }
-
     return chips;
-  }, [appliedQ, location, locationOptions, month, season, grade, duration]);
-
-  /* =======================================================
-     SEARCH
-  ======================================================= */
-
-  const handleSearch = () => {
-    setAppliedQ(q.trim());
-  };
-
-  const activeCount = activeFilters.length;
-
-  /* =======================================================
-     UI
-  ======================================================= */
+  }, [appliedQ, values, locationOptions, handleFieldChange]);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-      {/* ================= FILTER CONTROLS ================= */}
-
-      <section
-        aria-label="Filter Himalayan treks"
-        className="relative rounded-3xl border border-border/80 bg-gradient-to-b from-surface via-surface to-canvas/60 p-4 shadow-md sm:p-6"
-      >
-        <div className="pointer-events-none absolute inset-x-10 top-0 h-0.5 rounded-full bg-gradient-to-r from-transparent via-primary/50 to-transparent" />
-
-        {/* Search + Sort + Mobile Filters */}
-
-        <div className="flex flex-col gap-3 rounded-2xl border border-border bg-canvas/75 p-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-primary" />
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSearch();
-              }}
-            >
-              <input
-                type="search"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search trek name, summit, or basecamp..."
-                className="h-11 w-full rounded-lg bg-transparent pl-10 pr-20 text-sm text-ink placeholder:text-ink-muted transition focus:bg-surface focus:outline-none"
-              />
-
-              <button
-                type="submit"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover"
-              >
-                Search
-              </button>
-            </form>
-
-            {q && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQ('');
-                  setAppliedQ('');
-                }}
-                className="absolute right-[76px] top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-muted transition hover:bg-border/60 hover:text-ink"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <div className="hidden h-7 w-px bg-border sm:block" />
-
-          <div className="flex items-center gap-2">
-            <div className="flex-1 sm:w-56">
-              <CommonDropdown
-                ariaLabel="Sort treks"
-                placeholder="Sort: Featured"
-                options={TREK_SORT_OPTIONS}
-                value={sort}
-                onChange={(value) => setSort((value as TrekSort) || TrekSort.FEATURED)}
-                clearable={false}
-              />
-            </div>
-
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+      {/* Top Horizontal Filter Bar */}
+      <div className="hidden rounded-2xl border border-border bg-surface p-5 shadow-xs lg:block">
+        <div className="flex items-center gap-4">
+          <form onSubmit={handleSearchSubmit} className="relative flex flex-1 items-center">
+            <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-ink-muted" />
+            <input
+              type="search"
+              value={values.q}
+              onChange={(e) => handleFieldChange('q', e.target.value)}
+              placeholder="Search treks by name, pass, or valley..."
+              className="min-h-11 w-full rounded-lg border border-border bg-canvas py-2.5 pl-10 pr-20 text-sm text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+            />
             <button
-              type="button"
-              onClick={() => setMobileFiltersOpen((prev) => !prev)}
-              className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border px-3.5 text-xs font-semibold transition lg:hidden ${
-                mobileFiltersOpen || activeCount > 0
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-border bg-surface text-ink'
-              }`}
+              type="submit"
+              className="absolute right-1.5 rounded-md bg-primary px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-primary-hover"
             >
-              <SlidersHorizontal className="h-4 w-4" />
-
-              <span>Filters</span>
-
-              {activeCount > 0 && (
-                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold text-white">
-                  {activeCount}
-                </span>
-              )}
+              Search
             </button>
+          </form>
+
+          <div className="w-52 shrink-0">
+            <CommonDropdown
+              ariaLabel="Sort treks"
+              placeholder="Featured"
+              options={TREK_SORT_OPTIONS}
+              value={values.sort}
+              onChange={(val) => handleFieldChange('sort', (val || TrekSort.FEATURED) as TrekSort)}
+            />
           </div>
         </div>
 
-        {/* ================= FILTER DROPDOWNS ================= */}
-
-        <div
-          className={`mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 ${
-            mobileFiltersOpen ? 'grid' : 'hidden lg:grid'
-          }`}
-        >
-          {/* Region - Dynamic API */}
-
-          <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <MapPin className="h-3.5 w-3.5 text-primary" />
+        <div className="mt-4 grid grid-cols-5 gap-3">
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Region
             </label>
-
             <CommonDropdown
               ariaLabel="Filter by region"
-              placeholder={
-                isLocationsLoading
-                  ? 'Loading regions...'
-                  : isLocationsError
-                    ? 'Unable to load regions'
-                    : 'All Regions'
-              }
+              placeholder={isLocationsLoading ? 'Loading regions...' : 'All Regions'}
               options={locationOptions}
-              value={location}
-              onChange={setLocation}
+              value={values.location}
+              onChange={(val) => handleFieldChange('location', val)}
               clearable
             />
-
-            {isLocationsError && (
-              <p className="px-1 text-xs text-red-500">
-                Could not load regions. Please refresh the page.
-              </p>
-            )}
           </div>
 
-          {/* Month */}
-
-          <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <Calendar className="h-3.5 w-3.5 text-primary" />
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Month
             </label>
-
             <CommonDropdown
               ariaLabel="Filter by month"
               placeholder="All Months"
               options={TREK_MONTH_OPTIONS}
-              value={month}
-              onChange={setMonth}
+              value={values.month}
+              onChange={(val) => handleFieldChange('month', val)}
+              clearable
             />
           </div>
 
-          {/* Season */}
-
-          <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <SunSnow className="h-3.5 w-3.5 text-primary" />
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Season
             </label>
-
             <CommonDropdown
               ariaLabel="Filter by season"
               placeholder="All Seasons"
               options={TREK_SEASON_OPTIONS}
-              value={season}
-              onChange={setSeason}
+              value={values.season}
+              onChange={(val) => handleFieldChange('season', val)}
+              clearable
             />
           </div>
 
-          {/* Grade */}
-
-          <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <Gauge className="h-3.5 w-3.5 text-primary" />
-              Grade
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              Difficulty
             </label>
-
             <CommonDropdown
-              ariaLabel="Filter by grade"
-              placeholder="All Grades"
+              ariaLabel="Filter by difficulty"
+              placeholder="All Difficulty Levels"
               options={TREK_GRADE_OPTIONS}
-              value={grade}
-              onChange={setGrade}
+              value={values.grade}
+              onChange={(val) => handleFieldChange('grade', val)}
+              clearable
             />
           </div>
 
-          {/* Duration */}
-
-          <div className="space-y-1.5">
-            <label className="flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              <Clock className="h-3.5 w-3.5 text-primary" />
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
               Duration
             </label>
-
             <CommonDropdown
               ariaLabel="Filter by duration"
               placeholder="Any Duration"
               options={TREK_DURATION_OPTIONS}
-              value={duration}
-              onChange={setDuration}
+              value={values.duration}
+              onChange={(val) => handleFieldChange('duration', val)}
+              clearable
             />
           </div>
         </div>
+      </div>
 
-        {/* ================= FILTER FOOTER ================= */}
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-3.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-canvas px-2.5 py-1 font-semibold text-ink">
-              <Compass className={`h-3.5 w-3.5 text-primary ${isFetching ? 'animate-spin' : ''}`} />
-
-              {isFetching
-                ? 'Updating catalog...'
-                : `Showing ${treks.length}${totalTreks > 0 ? ` of ${totalTreks}` : ''} treks`}
-            </span>
-
-            {activeFilters.map((chip) => (
-              <span
-                key={chip.key}
-                className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 font-medium text-primary"
-              >
-                <span>{chip.label}</span>
-
-                <button
-                  type="button"
-                  aria-label={`Remove ${chip.label}`}
-                  onClick={chip.clear}
-                  className="rounded-full p-0.5 transition hover:bg-primary/20"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-50 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filter treks"
+        >
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-full max-w-xs flex-col shadow-2xl">
+            <TrekFilterPanel
+              values={values}
+              locationOptions={locationOptions}
+              isLocationsLoading={isLocationsLoading}
+              onSearchSubmit={handleSearchSubmit}
+              onChange={handleFieldChange}
+              onReset={resetFilters}
+              activeCount={activeFilters.length}
+              mobile
+              onClose={() => setMobileOpen(false)}
+            />
           </div>
+        </div>
+      )}
 
-          {(activeCount > 0 || sort !== TrekSort.FEATURED) && (
+      {/* Results Toolbar */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+        <div className="flex items-center gap-2 text-sm text-ink-muted">
+          <Compass
+            className={`h-4 w-4 text-primary ${isFetching && !isFetchingNextPage ? 'animate-spin' : ''}`}
+          />
+          <span>
+            {isLoading
+              ? 'Loading treks...'
+              : isFetching && !isFetchingNextPage
+                ? 'Updating results...'
+                : `Showing ${treks.length}${totalTreks > 0 ? ` of ${totalTreks}` : ''} treks`}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {activeFilters.length > 0 && (
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold text-primary transition hover:bg-primary/10"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset All Filters
+              Clear All
             </button>
           )}
-        </div>
-      </section>
-
-      {/* ================= TREK RESULTS ================= */}
-
-      {isLoading ? (
-        <div className="mt-8">
-          <PageLoader showSkeleton skeletonCount={3} skeletonColumns={3} />
-        </div>
-      ) : isError ? (
-        <div className="mt-10 rounded-2xl border border-border bg-surface p-12 text-center">
-          <h3 className="text-lg font-bold text-ink">Unable to load treks</h3>
-
-          <p className="mt-2 text-sm text-ink-muted">Please try again.</p>
 
           <button
             type="button"
-            onClick={() => refetch()}
-            className="mt-5 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
+            onClick={() => setMobileOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink transition hover:border-primary lg:hidden"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+            <span>Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Active Filters Summary */}
+      {activeFilters.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {activeFilters.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.clear}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink transition hover:border-primary hover:text-primary"
+            >
+              <span>{chip.label}</span>
+              <X className="h-3 w-3" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Full-Width 3-Column Trek Card Grid */}
+      {isLoading ? (
+        <div className="mt-8">
+          <PageLoader showSkeleton skeletonCount={6} skeletonColumns={3} />
+        </div>
+      ) : isError && !isFetchNextPageError ? (
+        <div className="mt-10 rounded-2xl border border-border bg-surface p-12 text-center">
+          <h3 className="font-display text-lg font-bold text-ink">Unable to load treks</h3>
+          <p className="mt-2 text-sm text-ink-muted">
+            Please check your connection and try loading the catalog again.
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-5 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
           >
             Try Again
           </button>
         </div>
       ) : treks.length > 0 ? (
         <>
-          {/* Trek Grid */}
-
-          <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {treks.map((trek) => (
               <TrekCard key={trek._id} trek={trek} />
             ))}
           </div>
 
-          {/* Infinite Scroll Trigger */}
-
-          <div
-            ref={loadMoreRef}
-            className="flex min-h-20 items-center justify-center"
-            aria-live="polite"
-          >
-            {isFetchingNextPage && (
-              <div className="flex items-center gap-3 py-8">
-                <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-primary/20 border-t-primary" />
-
-                <span className="text-sm font-medium text-ink-muted">Loading more treks...</span>
-              </div>
-            )}
-
-            {isFetchNextPageError && (
-              <div className="flex flex-col items-center gap-2 py-6">
-                <p className="text-sm text-ink-muted">Couldn&apos;t load more treks.</p>
-
-                <button
-                  type="button"
-                  onClick={handleLoadMore}
-                  disabled={isFetchingNextPage}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50"
-                >
-                  Retry
-                </button>
-              </div>
-            )}
-
-            {!hasNextPage && !isFetchingNextPage && !isFetchNextPageError && (
-              <p className="py-8 text-center text-sm font-medium text-ink-muted">
-                You&apos;ve explored all treks!
-              </p>
-            )}
-          </div>
+          <InfiniteScrollSentinel
+            hasNextPage={Boolean(hasNextPage)}
+            isFetchingNextPage={isFetchingNextPage}
+            isError={isFetchNextPageError}
+            onLoadMore={() => void fetchNextPage()}
+            loadedCount={treks.length}
+            label="treks"
+          />
         </>
       ) : (
         <div className="mt-10 rounded-2xl border border-border bg-surface p-12 text-center">
-          <h3 className="text-lg font-bold text-ink">No treks matched those filters</h3>
-
+          <h3 className="font-display text-lg font-bold text-ink">
+            No treks matched those filters
+          </h3>
           <p className="mt-2 text-sm text-ink-muted">
-            Try clearing a month or grade filter to explore more routes across the Himalayas.
+            Try clearing a month, region, or difficulty filter to see more Himalayan routes.
           </p>
-
           <button
             type="button"
             onClick={resetFilters}
-            className="mt-5 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
+            className="mt-5 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
           >
             Show All Treks
           </button>

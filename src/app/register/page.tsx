@@ -4,10 +4,11 @@ import { PageBanner } from '@/components/common/PageBanner';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata = buildPageMetadata({
-  title: 'Register Trekker Account',
+  title: 'Register Trekker Account | Universal Camper',
   description:
-    'Create a Universal Camper trekker account using Email OTP, Mobile OTP, or Google to reserve Himalayan departures and track receipts.',
+    'Create a Universal Camper trekker account to sync your wishlist and Trek Bag, save traveller profiles, and manage Himalayan bookings.',
   path: '/register',
+  noIndex: true,
 });
 
 export default function RegisterPage() {
@@ -16,7 +17,7 @@ export default function RegisterPage() {
       <PageBanner
         eyebrow="New Trekker Registration"
         title="Register Your Universal Camper Account"
-        subtitle="Set up your trekker profile before selecting batches, participant IDs, and Razorpay checkout."
+        subtitle="Create your profile to sync saved treks, manage your Trek Bag, and book upcoming departures."
         image="/images/generated/trek_hampta_valley_1796889134914.jpg"
         imageAlt="Trekkers walking across lush Himachal meadow in Hampta valley"
         breadcrumbs={[
@@ -32,7 +33,7 @@ export default function RegisterPage() {
           </div>
         }
       >
-        <LoginClient defaultMode="register" />
+        <LoginClient initialMode="register" />
       </Suspense>
     </>
   );

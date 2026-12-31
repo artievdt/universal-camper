@@ -1,5 +1,5 @@
 import { FaWhatsapp } from 'react-icons/fa';
-import { getCompanyInfo } from '@/lib/repositories/company.repository';
+import { getCompanyInfo } from '@/lib/config/site';
 
 export function WhatsAppFloatingButton() {
   const company = getCompanyInfo();
@@ -14,10 +14,10 @@ export function WhatsAppFloatingButton() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with Universal Camper on WhatsApp"
-      title="WhatsApp"
-      className="fixed bottom-5 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-md bg-[#25D366] text-white shadow-lg transition-all duration-300 hover:scale-110 hover:bg-[#20BA5A] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40"
+      title="Chat on WhatsApp"
+      className="fixed bottom-5 right-5 z-40 flex h-13 w-13 items-center justify-center rounded-full bg-[#25D366] text-white shadow-lg transition-transform duration-200 hover:scale-105 hover:bg-[#20BA5A] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40"
     >
-      <FaWhatsapp className="h-11 w-11" />
+      <FaWhatsapp className="h-7 w-7" />
     </a>
   );
 }

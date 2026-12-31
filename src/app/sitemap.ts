@@ -1,14 +1,17 @@
 import type { MetadataRoute } from 'next';
-import { getAllTours } from '@/lib/repositories/content.repository';
-import { getAllTreks } from '@/lib/repositories/trek.repository';
+import { TOUR_PROGRAMS } from '@/lib/config/site';
 import { getSiteUrl } from '@/lib/seo';
-import { getAllBlogs } from '@/lib/repositories/blog.repository';
+import { fetchBlogs } from '@/lib/services/blog.service';
+import { getAllTreks } from '@/lib/services/trek.service';
+
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = getSiteUrl().replace(/\/$/, '');
+  const baseUrl = getSiteUrl();
   const now = new Date();
 
-  const [treks, blogs, tours] = await Promise.all([getAllTreks(), getAllBlogs(), getAllTours()]);
+  const [treks, blogsRes] = await Promise.all([getAllTreks(), fetchBlogs()]);
+  const blogs = blogsRes.blogs;
 
   const staticRoutes = [
     '/',
@@ -26,27 +29,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/about/awards-reviews',
     '/careers',
     '/contact',
-    '/booking',
     '/privacy-policy',
     '/terms-conditions',
     '/booking-and-refund-policies',
     '/treks/category/season/winter',
+    '/treks/category/season/spring',
     '/treks/category/season/summer',
     '/treks/category/season/monsoon',
     '/treks/category/season/autumn',
-    '/treks/category/location/uttarakhand',
-    '/treks/category/location/himachal-pradesh',
-    '/treks/category/location/jammu-kashmir',
-    '/treks/category/location/west-bengal',
-    '/treks/category/location/nepal',
-    '/treks/category/difficulty/easy',
-    '/treks/category/difficulty/moderate',
-    '/treks/category/theme/beginner',
-    '/treks/category/theme/snow',
+    '/treks/category/grade/easy',
+    '/treks/category/grade/moderate',
+    '/treks/category/grade/difficult',
   ];
 
   const entries: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
-    url: `${baseUrl}${route}`,
+    url: `${baseUrl}${route === '/' ? '' : route}`,
     lastModified: now,
     changeFrequency: route === '/' || route === '/upcoming-treks' ? 'daily' : 'weekly',
     priority: route === '/' ? 1 : route.startsWith('/treks') ? 0.9 : 0.7,
@@ -61,7 +58,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     });
   }
 
-  for (const tour of tours) {
+  for (const tour of TOUR_PROGRAMS) {
     entries.push({
       url: `${baseUrl}/tours/${tour.slug}`,
       lastModified: now,
@@ -73,7 +70,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   for (const blog of blogs) {
     entries.push({
       url: `${baseUrl}/blogs/${blog.slug}`,
-      lastModified: new Date(blog.publishedDate),
+      lastModified: blog.publishedDate ? new Date(blog.publishedDate) : now,
       changeFrequency: 'monthly',
       priority: 0.75,
     });

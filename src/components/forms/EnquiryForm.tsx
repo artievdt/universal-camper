@@ -5,6 +5,7 @@ import { CheckCircle2, Send } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { trackEnquirySubmit } from '@/lib/analytics';
+import { submitEnquiry } from '@/lib/services/enquiry.service';
 import { enquirySchema, type EnquiryInput } from '@/lib/validation';
 
 interface EnquiryFormProps {
@@ -46,21 +47,16 @@ export function EnquiryForm({
   const onSubmit = async (values: EnquiryInput) => {
     setServerError(null);
     try {
-      const res = await fetch('/api/enquiries', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      const data = (await res.json()) as { error?: string; referenceId?: string };
-      if (!res.ok) {
-        setServerError(data.error || 'Could not submit your enquiry.');
-        return;
-      }
+      const data = await submitEnquiry(values);
       trackEnquirySubmit(values.enquiryType, values.destinationOrTrek);
       setSubmittedRef(data.referenceId || 'LOGGED');
       reset();
-    } catch {
-      setServerError('Network error submitting enquiry. Please call +91 8777208318.');
+    } catch (err) {
+      setServerError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to submit enquiry right now. Please call +91 8777208318.'
+      );
     }
   };
 

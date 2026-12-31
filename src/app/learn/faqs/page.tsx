@@ -1,48 +1,38 @@
 import { JsonLd } from '@/components/common/JsonLd';
 import { PageBanner } from '@/components/common/PageBanner';
 import { FaqsClient } from '@/components/learn/FaqsClient';
-import { getGeneralFaqs } from '@/lib/repositories/company.repository';
-import { buildPageMetadata } from '@/lib/seo';
+import { buildFaqJsonLd, buildPageMetadata } from '@/lib/seo';
+import { fetchFaqs } from '@/lib/services/faq.service';
+
+export const revalidate = 60;
 
 export const metadata = buildPageMetadata({
-  title: 'Frequently Asked Questions | Trekking with Universal Camper',
+  title: 'Trekking FAQs — Fitness, Permits, Cancellation & Gear | Universal Camper',
   description:
-    'Answers to common questions about fitness requirements, inclusions, solo travel, winter weather cancellations, permits, and custom tours.',
+    'Find answers about Himalayan trek difficulty, batch dates, refund policies, pickup cities, altitude safety, and packing essentials.',
   path: '/learn/faqs',
 });
 
-export default function FaqsPage() {
-  const faqs = getGeneralFaqs();
-  const faqSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: faqs.map((f) => ({
-      '@type': 'Question',
-      name: f.question,
-      acceptedAnswer: {
-        '@type': 'Answer',
-        text: f.answer,
-      },
-    })),
-  };
+export default async function FaqsPage() {
+  const faqRes = await fetchFaqs({ page: 1, limit: 50 });
+  const faqLd = buildFaqJsonLd(faqRes.items);
 
   return (
     <>
-      <JsonLd data={faqSchema} />
+      {faqLd && <JsonLd data={faqLd} />}
       <PageBanner
-        eyebrow="Learn · Support Answers"
+        eyebrow="Trekker Help Center"
         title="Frequently Asked Questions"
-        subtitle="Clear answers on batch booking, solo departures, medical readiness, gear, and refund policies."
+        subtitle="Everything you need to know about preparing for and booking a Universal Camper Himalayan trek."
         image="/images/generated/trek_valley_flowers_1796889135538.jpg"
-        imageAlt="Himalayan flower trail in Garhwal"
+        imageAlt="Himalayan trekking frequently asked questions"
         breadcrumbs={[
           { name: 'Home', href: '/' },
-          { name: 'Learn', href: '/blogs' },
+          { name: 'Learn', href: '/learn/faqs' },
           { name: 'FAQs', href: '/learn/faqs' },
         ]}
       />
-
-      <FaqsClient faqs={faqs} />
+      <FaqsClient faqs={faqRes.items} />
     </>
   );
 }

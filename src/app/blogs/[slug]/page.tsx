@@ -1,21 +1,13 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-
 import { JsonLd } from '@/components/common/JsonLd';
 import { PageBanner } from '@/components/common/PageBanner';
 import { BlogDetailClient } from '@/components/blogs/BlogDetailClient';
-
-import { getAllTreks } from '@/lib/repositories/trek.repository';
 import { buildArticleJsonLd, buildPageMetadata } from '@/lib/seo';
-import { getAllBlogs, getBlogBySlug } from '@/lib/repositories/blog.repository';
+import { fetchBlogBySlug } from '@/lib/services/blog.service';
+import { getAllTreks } from '@/lib/services/trek.service';
 
-export async function generateStaticParams() {
-  const blogs = await getAllBlogs();
-
-  return blogs.map((blog) => ({
-    slug: blog.slug,
-  }));
-}
+export const revalidate = 60;
 
 export async function generateMetadata({
   params,
@@ -23,11 +15,11 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const article = await getBlogBySlug(slug);
+  const article = await fetchBlogBySlug(slug);
 
   if (!article) {
     return buildPageMetadata({
-      title: 'Article Not Found',
+      title: 'Article Not Found | Universal Camper',
       description: 'Requested trekking guide not found.',
       path: `/blogs/${slug}`,
     });
@@ -45,15 +37,13 @@ export async function generateMetadata({
 
 export default async function BlogDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-
-  const article = await getBlogBySlug(slug);
+  const article = await fetchBlogBySlug(slug);
 
   if (!article) {
     notFound();
   }
 
   const allTreks = await getAllTreks();
-
   const relatedTreks = allTreks.filter((trek) => article.relatedTrekSlugs.includes(trek.slug));
 
   return (
@@ -69,10 +59,7 @@ export default async function BlogDetailPage({ params }: { params: Promise<{ slu
         breadcrumbs={[
           { name: 'Home', href: '/' },
           { name: 'Blogs', href: '/blogs' },
-          {
-            name: article.title,
-            href: `/blogs/${article.slug}`,
-          },
+          { name: article.title, href: `/blogs/${article.slug}` },
         ]}
       />
 

@@ -1,19 +1,20 @@
 import Link from 'next/link';
-
 import { PageBanner } from '@/components/common/PageBanner';
-import { buildPageMetadata } from '@/lib/seo';
 import { BlogsClient } from '@/components/blogs/BlogClient';
-import { getAllBlogs } from '@/lib/repositories/blog.repository';
+import { buildPageMetadata } from '@/lib/seo';
+import { fetchBlogs } from '@/lib/services/blog.service';
+
+export const revalidate = 60;
 
 export const metadata = buildPageMetadata({
-  title: 'Himalayan Trekking Blogs & Guides',
+  title: 'Himalayan Trekking Blogs & Guides | Universal Camper',
   description:
-    'Expert articles from Universal Camper expedition leaders covering best seasons for Everest Base Camp, Kedarkantha, Valley of Flowers, packing, and high-altitude preparation.',
+    'Expert articles from Universal Camper expedition leaders covering best seasons, packing checklists, fitness preparation, and trail notes.',
   path: '/blogs',
 });
 
 export default async function BlogsPage() {
-  const initialBlogs = await getAllBlogs();
+  const { blogs } = await fetchBlogs();
 
   return (
     <>
@@ -37,21 +38,18 @@ export default async function BlogsPage() {
           >
             Best Time to Visit Guide
           </Link>
-
           <Link
             href="/learn/packing-checklist"
             className="rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-primary"
           >
             Packing Checklist
           </Link>
-
           <Link
             href="/learn/fitness-guide"
             className="rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-primary"
           >
             Fitness Preparation
           </Link>
-
           <Link
             href="/learn/faqs"
             className="rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:border-primary"
@@ -60,7 +58,7 @@ export default async function BlogsPage() {
           </Link>
         </div>
 
-        <BlogsClient initialBlogs={initialBlogs} />
+        <BlogsClient initialBlogs={blogs} />
       </section>
     </>
   );

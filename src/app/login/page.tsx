@@ -4,10 +4,11 @@ import { PageBanner } from '@/components/common/PageBanner';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata = buildPageMetadata({
-  title: 'Trekker Login',
+  title: 'Trekker Login | Universal Camper',
   description:
-    'Sign in to your Universal Camper account using Email OTP, Mobile OTP, or Google to manage upcoming bookings and profile details.',
+    'Sign in to your Universal Camper account to sync your wishlist and Trek Bag, view bookings, and manage your profile.',
   path: '/login',
+  noIndex: true,
 });
 
 export default function LoginPage() {
@@ -16,7 +17,7 @@ export default function LoginPage() {
       <PageBanner
         eyebrow="Customer Account"
         title="Sign In to Manage Your Treks"
-        subtitle="Access upcoming batches, emergency contact records, GST booking receipts, and fast re-booking."
+        subtitle="Access your synced wishlist, Trek Bag, saved traveller details, and booking history."
         image="/images/generated/trek_kedarkantha_snow_1796889134491.jpg"
         imageAlt="Trekkers arriving at Kedarkantha Himalayan winter ridge"
         breadcrumbs={[
@@ -32,7 +33,7 @@ export default function LoginPage() {
           </div>
         }
       >
-        <LoginClient />
+        <LoginClient initialMode="login" />
       </Suspense>
     </>
   );

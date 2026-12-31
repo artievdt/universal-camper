@@ -1,6 +1,6 @@
 import { ShieldCheck } from 'lucide-react';
 import { PageBanner } from '@/components/common/PageBanner';
-import { getCompanyInfo } from '@/lib/repositories/company.repository';
+import { getCompanyInfo } from '@/lib/config/site';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata = buildPageMetadata({
