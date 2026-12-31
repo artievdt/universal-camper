@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ArrowRight, Minus, Mountain, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { SafeImage } from '@/components/common/SafeImage';
 import { useCart } from '@/components/providers/CartProvider';
 import { formatDifficultyLabel, getImageUrl } from '@/lib/helper';
 import { formatInr } from '@/lib/pricing';
@@ -78,11 +79,11 @@ export function CartDrawer() {
                   <li key={item.id} className="flex gap-3.5 py-4">
                     <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
                       {img ? (
-                        <img
+                        <SafeImage
                           src={img}
                           alt={item.trekName}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
+                          sizes="96px"
+                          className="object-cover"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-primary/40">

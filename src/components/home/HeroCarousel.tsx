@@ -4,24 +4,24 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { fetchWebBanners, type WebBanner } from '@/lib/services/banner.service';
+import { SafeImage } from '@/components/common/SafeImage';
 import { getImageUrl } from '@/lib/helper';
+import { fetchWebBanners } from '@/lib/services/banner.service';
 
 const SLIDE_INTERVAL_MS = 5200;
+const FALLBACK_HERO = '/images/generated/hero_himalayan_expedition_1796889133929.jpg';
 
-interface HeroCarouselProps {
-  initialBanners?: WebBanner[];
-}
-
-export function HeroCarousel({ initialBanners = [] }: HeroCarouselProps) {
+export function HeroCarousel() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
 
-  const { data: banners = initialBanners, isLoading } = useQuery({
+  const { data: banners = [], isLoading } = useQuery({
     queryKey: ['web-banners'],
     queryFn: ({ signal }) => fetchWebBanners(signal),
-    initialData: initialBanners.length > 0 ? initialBanners : undefined,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 10 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 
   const safeIndex = banners.length > 0 ? activeIndex % banners.length : 0;
@@ -58,8 +58,7 @@ export function HeroCarousel({ initialBanners = [] }: HeroCarouselProps) {
   const rawImg = current ? getImageUrl(current.image) : '';
   const hasValidImg = Boolean(current && rawImg && !failedIds[current._id]);
 
-  const title =
-    current?.name || 'Guided Himalayan Treks Across India & Nepal';
+  const title = current?.name || 'Guided Himalayan Treks Across India & Nepal';
   const subtitle =
     current?.description ||
     'Safe, Leave-No-Trace mountain expeditions led by certified mountaineering leaders since 2018.';
@@ -69,34 +68,31 @@ export function HeroCarousel({ initialBanners = [] }: HeroCarouselProps) {
       aria-label="Featured Himalayan Expeditions"
       className="relative h-[540px] w-full overflow-hidden bg-primary-dark text-white sm:h-[600px] lg:h-[660px]"
     >
-      {/* Background Media */}
       <div className="absolute inset-0 z-0">
         {hasValidImg ? (
-          <img
+          <SafeImage
             key={current._id}
             src={rawImg}
             alt={title}
-            loading="eager"
-            decoding="async"
-            referrerPolicy="no-referrer"
+            priority
+            sizes="100vw"
             onError={() => setFailedIds((prev) => ({ ...prev, [current._id]: true }))}
-            className="h-full w-full object-cover object-center transition-opacity duration-700"
+            className="object-cover object-center transition-opacity duration-700"
           />
         ) : (
-          <img
-            src="/images/generated/hero_himalayan_expedition_1796889133929.jpg"
+          <SafeImage
+            src={FALLBACK_HERO}
             alt="Universal Camper Himalayan expedition trail"
-            loading="eager"
-            className="h-full w-full object-cover object-center"
+            priority
+            sizes="100vw"
+            className="object-cover object-center"
           />
         )}
       </div>
 
-      {/* Measured Contrast Scrims */}
       <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-black/75 via-black/45 to-black/15" />
       <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-t from-black/75 via-transparent to-black/20" />
 
-      {/* Content */}
       <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-center px-4 pb-16 sm:px-6 lg:px-8">
         <div key={current?._id ?? 'default'} className="max-w-2xl">
           <p className="text-xs font-semibold tracking-widest text-secondary-light uppercase">
@@ -130,7 +126,6 @@ export function HeroCarousel({ initialBanners = [] }: HeroCarouselProps) {
         </div>
       </div>
 
-      {/* Controls */}
       {banners.length > 1 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-16 z-20 mx-auto flex max-w-7xl items-center justify-between px-4 sm:bottom-20 sm:px-6 lg:px-8">
           <div className="pointer-events-auto flex items-center gap-2">

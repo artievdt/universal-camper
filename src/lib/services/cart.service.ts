@@ -85,7 +85,7 @@ export function writeGuestCart(items: CartItem[]): void {
   try {
     window.localStorage.setItem(GUEST_CART_STORAGE_KEY, JSON.stringify(items));
   } catch {
-    // Ignore storage errors.
+    return;
   }
 }
 
@@ -94,7 +94,7 @@ export function clearGuestCart(): void {
   try {
     window.localStorage.removeItem(GUEST_CART_STORAGE_KEY);
   } catch {
-    // Ignore storage errors.
+    return;
   }
 }
 
@@ -168,11 +168,6 @@ function normalizeServerCart(response: unknown): CartItem[] {
   return [];
 }
 
-/**
- * Unified Cart Service (Flipkart-style Guest localStorage + Auth API sync).
- * Uses assumed REST paths (/cart, /cart/:id) when authenticated; gracefully
- * falls back to localStorage if the backend does not yet expose /cart endpoints.
- */
 export async function fetchCart(token?: string | null): Promise<CartItem[]> {
   if (!token) return readGuestCart();
   try {
@@ -222,7 +217,7 @@ export async function addCartItem(
         { headers: buildAuthHeaders(token) }
       );
     } catch {
-      // Backend /cart may not be deployed yet; local persistence keeps UX seamless.
+      return nextLocal;
     }
   }
 
@@ -255,7 +250,7 @@ export async function updateCartItem(
         headers: buildAuthHeaders(token),
       });
     } catch {
-      // Keep local update active.
+      return nextLocal;
     }
   }
 
@@ -272,7 +267,7 @@ export async function removeCartItem(id: string, token?: string | null): Promise
         headers: buildAuthHeaders(token),
       });
     } catch {
-      // Keep local removal active.
+      return nextLocal;
     }
   }
 
@@ -285,7 +280,7 @@ export async function clearCart(token?: string | null): Promise<CartItem[]> {
     try {
       await apiDelete<unknown>('cart', { headers: buildAuthHeaders(token) });
     } catch {
-      // Keep cleared locally.
+      return [];
     }
   }
   return [];

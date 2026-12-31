@@ -10,8 +10,10 @@ import {
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
+import { SafeImage } from '@/components/common/SafeImage';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useCart } from '@/components/providers/CartProvider';
+import { useToast } from '@/components/providers/ToastProvider';
 import { useWishlist } from '@/components/providers/WishlistProvider';
 import { buildTrekHref, formatDifficultyLabel, getImageUrl } from '@/lib/helper';
 import { formatInr, OFFLOAD_FEE_PER_DAY_INR } from '@/lib/pricing';
@@ -21,6 +23,7 @@ const FALLBACK_IMG = '/images/generated/hero_himalayan_expedition_1796889133929.
 
 export default function CartPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const {
     items,
     subtotalInr,
@@ -53,9 +56,14 @@ export default function CartPage() {
         highlights: [{ key: 'Days', value: `${item.durationDays} Days` }],
         status: true,
       } as unknown as Trek;
-      await toggleWishlist(pseudoTrek);
+      await toggleWishlist(pseudoTrek, { silent: true });
     }
-    await removeItem(item.id);
+    await removeItem(item.id, { silent: true });
+    showToast({
+      title: 'Saved for Later',
+      message: `${item.trekName} moved from Trek Bag to your wishlist.`,
+      variant: 'success',
+    });
   };
 
   return (
@@ -125,7 +133,6 @@ export default function CartPage() {
         </div>
       ) : (
         <div className="mt-8 grid gap-8 lg:grid-cols-12">
-          {/* Bag Items */}
           <div className="space-y-4 lg:col-span-8">
             {items.map((item) => {
               const difficulty = formatDifficultyLabel(item.grade);
@@ -145,13 +152,13 @@ export default function CartPage() {
                 >
                   <Link
                     href={buildTrekHref({ slug: item.trekSlug, _id: item.trekId })}
-                    className="aspect-[16/10] w-full shrink-0 overflow-hidden rounded-xl bg-surface-muted sm:aspect-[4/3] sm:w-44"
+                    className="relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-xl bg-surface-muted sm:aspect-[4/3] sm:w-44"
                   >
-                    <img
+                    <SafeImage
                       src={img}
                       alt={item.trekName}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
+                      sizes="(max-width: 640px) 100vw, 176px"
+                      className="object-cover"
                     />
                   </Link>
 
@@ -182,7 +189,6 @@ export default function CartPage() {
                         </p>
                       </div>
 
-                      {/* Add-ons */}
                       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-ink-muted">
                         <label className="inline-flex cursor-pointer items-center gap-2">
                           <input
@@ -213,7 +219,6 @@ export default function CartPage() {
                       </div>
                     </div>
 
-                    {/* Quantity + Actions */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
                       <div className="flex items-center gap-3">
                         <span className="text-xs font-medium text-ink-muted">Travellers</span>
@@ -270,7 +275,6 @@ export default function CartPage() {
             })}
           </div>
 
-          {/* Summary Sidebar */}
           <aside className="lg:col-span-4">
             <div className="sticky top-24 rounded-2xl border border-border bg-surface p-6">
               <h2 className="font-display text-lg font-bold text-ink">Price Summary</h2>

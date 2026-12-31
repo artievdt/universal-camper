@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { JsonLd } from '@/components/common/JsonLd';
 import { PageBanner } from '@/components/common/PageBanner';
+import { SafeImage } from '@/components/common/SafeImage';
 import { TrekDetailActions } from '@/components/treks/TrekDetailActions';
 import { formatDifficultyLabel, getImageUrl } from '@/lib/helper';
 import { buildPageMetadata, buildTrekJsonLd } from '@/lib/seo';
@@ -513,16 +514,16 @@ export default async function TrekDetailsPage({ params, searchParams }: PageProp
                 {galleryImages.map((img, idx) => (
                   <div
                     key={`${idx}-${img.slice(0, 24)}`}
-                    className={`overflow-hidden rounded-xl bg-surface-muted ${
+                    className={`relative overflow-hidden rounded-xl bg-surface-muted ${
                       idx === 0 ? 'col-span-2 aspect-[16/9]' : 'aspect-[4/3]'
                     }`}
                   >
-                    <img
+                    <SafeImage
                       src={img}
                       alt={`${name} trail view ${idx + 1}`}
                       loading={idx === 0 ? 'eager' : 'lazy'}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
+                      sizes={idx === 0 ? '(max-width: 1024px) 100vw, 66vw' : '(max-width: 640px) 50vw, 33vw'}
+                      className="object-cover"
                     />
                   </div>
                 ))}

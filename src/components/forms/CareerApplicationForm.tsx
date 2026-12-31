@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Briefcase, CheckCircle2, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useToast } from '@/components/providers/ToastProvider';
 import { submitCareerApplication } from '@/lib/services/career.service';
 import { careerApplicationSchema, type CareerApplicationInput } from '@/lib/validation';
 
@@ -24,6 +25,7 @@ export function CareerApplicationForm({
   selectedRoleTitle,
   roleOptions,
 }: CareerApplicationFormProps) {
+  const { showToast } = useToast();
   const [appId, setAppId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,6 +62,11 @@ export function CareerApplicationForm({
     try {
       const data = await submitCareerApplication(values);
       setAppId(data.applicationId || 'RECEIVED');
+      showToast({
+        title: 'Application Submitted',
+        message: 'Our field leadership team will review your application.',
+        variant: 'success',
+      });
       reset({
         roleTitle: selectedRoleTitle || availableRoles[0] || '',
         fullName: '',
@@ -71,11 +78,12 @@ export function CareerApplicationForm({
         website: '',
       });
     } catch (err) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to submit application right now. Please email your CV to info@universalcamper.org.'
-      );
+          : 'Unable to submit application right now. Please email your CV to info@universalcamper.org.';
+      setError(msg);
+      showToast({ title: 'Submission Failed', message: msg, variant: 'error' });
     }
   };
 

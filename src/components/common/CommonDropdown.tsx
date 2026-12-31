@@ -34,7 +34,6 @@ export function CommonDropdown({
 
   const selectedOption = options.find((opt) => opt.value === value);
 
-  // Close on outside click or Escape key
   useEffect(() => {
     if (!open) return;
 
@@ -63,7 +62,6 @@ export function CommonDropdown({
 
   return (
     <div ref={containerRef} className={`relative w-full ${className}`}>
-      {/* Trigger Button */}
       <button
         type="button"
         aria-label={ariaLabel}
@@ -107,14 +105,12 @@ export function CommonDropdown({
         </div>
       </button>
 
-      {/* Dropdown Menu */}
       {open && (
         <ul
           role="listbox"
           aria-label={ariaLabel}
           className="absolute left-0 right-0 z-50 mt-1.5 max-h-64 overflow-y-auto rounded-lg border border-border bg-surface p-1.5 shadow-lg ring-1 ring-black/5"
         >
-          {/* Default / All Option */}
           <li role="option" aria-selected={value === ''}>
             <button
               type="button"

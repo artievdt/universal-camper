@@ -33,10 +33,6 @@ export function isLocalWishlistId(wishlistId: string): boolean {
   return wishlistId.startsWith(LOCAL_WISHLIST_PREFIX);
 }
 
-/* -------------------------------------------------------------------------- */
-/* Guest Wishlist (localStorage) — Flipkart-style instant save without login  */
-/* -------------------------------------------------------------------------- */
-
 export function readGuestWishlist(): WishlistItem[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -57,7 +53,7 @@ function writeGuestWishlist(items: WishlistItem[]): void {
   try {
     window.localStorage.setItem(GUEST_WISHLIST_STORAGE_KEY, JSON.stringify(items));
   } catch {
-    // Ignore storage errors (private mode / quota).
+    return;
   }
 }
 
@@ -66,7 +62,7 @@ export function clearGuestWishlist(): void {
   try {
     window.localStorage.removeItem(GUEST_WISHLIST_STORAGE_KEY);
   } catch {
-    // Ignore storage errors.
+    return;
   }
 }
 
@@ -98,10 +94,6 @@ export function removeGuestWishlistItem(wishlistId: string): WishlistItem[] {
   return next;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Guest -> Server Sync on Login (batch array per Swagger contract)           */
-/* -------------------------------------------------------------------------- */
-
 export async function syncGuestWishlistToServer(token: string): Promise<number> {
   if (!token) return 0;
   const guestItems = readGuestWishlist();
@@ -127,10 +119,6 @@ export async function syncGuestWishlistToServer(token: string): Promise<number> 
     return 0;
   }
 }
-
-/* -------------------------------------------------------------------------- */
-/* Live API + Guest Unified Wishlist Functions                                */
-/* -------------------------------------------------------------------------- */
 
 export async function fetchWishlist(token?: string | null): Promise<WishlistItem[]> {
   if (!token) {
@@ -182,9 +170,6 @@ export async function fetchWishlistPaginated(
   };
 }
 
-/**
- * Per Swagger spec, POST /wishlists/toggle accepts an array of { trekId, status }.
- */
 export async function toggleWishlist(
   payload: ToggleWishlistPayload,
   token?: string | null

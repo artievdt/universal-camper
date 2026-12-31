@@ -17,19 +17,19 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { SafeImage } from '@/components/common/SafeImage';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useCart } from '@/components/providers/CartProvider';
 import { useWishlist } from '@/components/providers/WishlistProvider';
-import { GlobalSearchModal } from '@/components/search/GlobalSearchModal';
 import { buildTrekHref, formatDifficultyLabel, getImageUrl } from '@/lib/helper';
-import { formatInr } from '@/lib/pricing';
 import {
   TREK_DURATION_OPTIONS,
   TREK_GRADE_OPTIONS,
   TREK_MONTH_OPTIONS,
   TREK_SEASON_OPTIONS,
 } from '@/lib/options';
-import { fetchFilteredTreks, fetchTrekLocations } from '@/lib/services/trek.service';
+import { formatInr } from '@/lib/pricing';
+import { fetchTrekLocations } from '@/lib/services/trek.service';
 import type { CompanyInfo, Trek, TrekBatch } from '@/types/domain';
 
 interface HeaderProps {
@@ -67,7 +67,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
   const { count: wishlistCount } = useWishlist();
   const { itemCount: cartCount, openDrawer } = useCart();
 
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileSection, setMobileSection] = useState<'treks' | 'tours' | 'learn' | 'about' | null>(
     'treks'
@@ -94,10 +94,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen(true);
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         setOpenMenu(null);
         setMobileOpen(false);
       }
@@ -109,90 +106,89 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
   const { data: locationOptions = [] } = useQuery({
     queryKey: ['trek-locations'],
     queryFn: ({ signal }) => fetchTrekLocations(signal),
-    staleTime: 5 * 60 * 1000,
+    enabled: openMenu === 'treks' || mobileOpen,
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
   });
 
-  const { data: livePopular } = useQuery({
-    queryKey: ['header-popular-treks'],
-    queryFn: ({ signal }) => fetchFilteredTreks({ page: 1, limit: 5 }, signal),
-    initialData:
-      popularTreks.length > 0
-        ? {
-            treks: popularTreks.slice(0, 5),
-            total: popularTreks.length,
-            page: 1,
-            limit: 5,
-            totalPages: 1,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          }
-        : undefined,
-    staleTime: 5 * 60 * 1000,
-  });
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = searchQuery.trim();
+    router.push(trimmed ? `/treks?q=${encodeURIComponent(trimmed)}` : '/treks');
+    setMobileOpen(false);
+  };
 
-  const topTreks = livePopular?.treks?.slice(0, 5) ?? [];
+  const topTreks = popularTreks.slice(0, 5);
   const waHref = `https://wa.me/${company.contacts.whatsappNumber}`;
+  const primaryPhone = company.contacts.phones[0] ?? '+91 8777208318';
+  const secondaryPhone = company.contacts.phones[1] ?? '+91 9330542026';
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-primary text-white shadow-sm">
-        {/* Slim Utility Strip (desktop only to keep mobile sticky height <= 15%) */}
-        <div className="hidden border-b border-white/10 bg-primary-dark/60 md:block">
-          <div className="mx-auto flex h-9 max-w-7xl items-center justify-between px-4 text-xs text-secondary-light sm:px-6 lg:px-8">
-            <div className="flex items-center gap-5">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-primary text-white shadow-md">
+        <div className="border-b border-white/10 bg-black/25">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 text-xs text-secondary-light sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-center gap-4">
               <a
-                href={`tel:${company.contacts.phones[0].replace(/\s+/g, '')}`}
-                className="inline-flex items-center gap-1.5 transition hover:text-white whitespace-nowrap"
+                href={`tel:${primaryPhone.replace(/\s+/g, '')}`}
+                className="inline-flex items-center gap-1.5 font-medium transition hover:text-white whitespace-nowrap"
               >
                 <Phone className="h-3.5 w-3.5 text-accent" />
-                <span className="tabular-nums">{company.contacts.phones[0]}</span>
+                <span className="tabular-nums">{primaryPhone}</span>
+              </a>
+              <a
+                href={`tel:${secondaryPhone.replace(/\s+/g, '')}`}
+                className="hidden items-center gap-1.5 transition hover:text-white sm:inline-flex whitespace-nowrap"
+              >
+                <span className="tabular-nums">{secondaryPhone}</span>
               </a>
               <a
                 href={waHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 transition hover:text-white whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 font-semibold text-white transition hover:text-accent whitespace-nowrap"
               >
                 <MessageCircle className="h-3.5 w-3.5 text-accent" />
-                <span>WhatsApp Support</span>
+                <span>WhatsApp Us</span>
               </a>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/10 px-3 py-1 text-xs text-white/85 transition hover:bg-white/15 hover:text-white whitespace-nowrap"
-            >
-              <Search className="h-3.5 w-3.5" />
-              <span>Search treks, regions, seasons...</span>
-              <kbd className="rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px] text-white/75">
-                ⌘K
-              </kbd>
-            </button>
+            <div className="relative w-full sm:w-80 md:w-[400px] lg:w-[440px]">
+              <form onSubmit={handleSearchSubmit} className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-secondary-light/80" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label="Global trek and destination search"
+                  placeholder="Search treks, months, regions (Kedarkantha, Nepal, Jan)..."
+                  className="w-full rounded-lg border border-white/20 bg-white/10 py-1.5 pl-10 pr-20 text-xs text-white placeholder:text-secondary-light/75 focus:border-accent focus:bg-white/15 focus:outline-none sm:text-sm"
+                />
+                <button
+                  type="submit"
+                  className="absolute right-1.5 rounded bg-primary px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-primary-hover"
+                >
+                  Search
+                </button>
+              </form>
+            </div>
           </div>
         </div>
 
-        {/* Main Single-Row Nav */}
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:h-[72px] lg:px-8">
-          {/* Zone 1: Brand */}
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-2 sm:px-6 lg:px-8">
           <Link
             href="/"
-            className="flex shrink-0 items-center focus-visible:outline-2 focus-visible:outline-accent"
-            aria-label="Universal Camper Home"
+            className="flex shrink-0 items-center py-0.5 focus:outline-none focus:ring-2 focus:ring-secondary"
+            aria-label="Universal Camper Homepage"
           >
             <img
               src="/assets/aistudio/Universal-camper-Logo-1_0905e824.webp"
               alt="Universal Camper"
-              className="h-11 w-auto object-contain lg:h-13"
+              className="h-16 w-auto object-contain sm:h-[76px] lg:h-[84px]"
             />
           </Link>
 
-          {/* Zone 2: Clean Single-Line Nav Links */}
-          <nav
-            className="hidden items-center gap-1 lg:flex"
-            aria-label="Primary Navigation"
-          >
-            {/* Treks Mega Menu */}
+          <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary Navigation">
             <div
               className="relative"
               onMouseEnter={() => openDropdown('treks')}
@@ -201,7 +197,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
               <Link
                 href="/treks"
                 onClick={() => setOpenMenu(null)}
-                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white/95 transition hover:bg-white/10 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10 whitespace-nowrap shrink-0"
               >
                 <span>Treks</span>
                 <ChevronDown
@@ -212,9 +208,8 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
               </Link>
 
               {openMenu === 'treks' && (
-                <div className="fixed left-1/2 top-[104px] z-50 w-[min(94vw,1120px)] -translate-x-1/2 pt-2">
+                <div className="fixed left-1/2 top-[138px] z-50 w-[min(94vw,1120px)] -translate-x-1/2 pt-2">
                   <div className="grid grid-cols-12 gap-6 rounded-xl border border-border bg-surface p-6 text-ink shadow-2xl">
-                    {/* Browse Categories */}
                     <div className="col-span-5 border-r border-border pr-6">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
                         By Month
@@ -290,7 +285,6 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                       </div>
                     </div>
 
-                    {/* Regions */}
                     <div className="col-span-3 border-r border-border pr-6">
                       <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
                         Regions
@@ -323,7 +317,6 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                       </Link>
                     </div>
 
-                    {/* Live Treks */}
                     <div className="col-span-4">
                       <div className="flex items-center justify-between">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
@@ -349,13 +342,13 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                               className="flex items-center justify-between gap-3 rounded-lg p-1.5 transition hover:bg-canvas"
                             >
                               <div className="flex min-w-0 items-center gap-2.5">
-                                <div className="h-10 w-14 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                                <div className="relative h-10 w-14 shrink-0 overflow-hidden rounded-md bg-surface-muted">
                                   {thumb ? (
-                                    <img
+                                    <SafeImage
                                       src={thumb}
                                       alt={t.name}
-                                      referrerPolicy="no-referrer"
-                                      className="h-full w-full object-cover"
+                                      sizes="56px"
+                                      className="object-cover"
                                     />
                                   ) : (
                                     <div className="flex h-full w-full items-center justify-center text-primary/40">
@@ -397,12 +390,11 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
 
             <Link
               href="/upcoming-treks"
-              className="rounded-lg px-3 py-2 text-sm font-medium text-white/95 transition hover:bg-white/10 whitespace-nowrap shrink-0"
+              className="rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10 whitespace-nowrap shrink-0"
             >
-              Upcoming
+              Upcoming Treks
             </Link>
 
-            {/* Tours Dropdown */}
             <div
               className="relative"
               onMouseEnter={() => openDropdown('tours')}
@@ -410,10 +402,15 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
             >
               <Link
                 href="/tours/corporate"
-                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white/95 transition hover:bg-white/10 whitespace-nowrap shrink-0"
+                onClick={() => setOpenMenu(null)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10 whitespace-nowrap shrink-0"
               >
-                <span>Tours</span>
-                <ChevronDown className="h-3.5 w-3.5 text-secondary-light" />
+                <span>Tours &amp; Customization</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-secondary-light transition-transform ${
+                    openMenu === 'tours' ? 'rotate-180' : ''
+                  }`}
+                />
               </Link>
               {openMenu === 'tours' && (
                 <div className="absolute left-0 top-full z-50 w-60 pt-2">
@@ -433,7 +430,13 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
               )}
             </div>
 
-            {/* Learn Dropdown */}
+            <Link
+              href="/trek-updates"
+              className="rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10 whitespace-nowrap shrink-0"
+            >
+              Trek Updates &amp; Weather
+            </Link>
+
             <div
               className="relative"
               onMouseEnter={() => openDropdown('learn')}
@@ -441,10 +444,15 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
             >
               <Link
                 href="/blogs"
-                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white/95 transition hover:bg-white/10 whitespace-nowrap shrink-0"
+                onClick={() => setOpenMenu(null)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10 whitespace-nowrap shrink-0"
               >
-                <span>Journal</span>
-                <ChevronDown className="h-3.5 w-3.5 text-secondary-light" />
+                <span>Learn</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-secondary-light transition-transform ${
+                    openMenu === 'learn' ? 'rotate-180' : ''
+                  }`}
+                />
               </Link>
               {openMenu === 'learn' && (
                 <div className="absolute left-0 top-full z-50 w-56 pt-2">
@@ -464,7 +472,6 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
               )}
             </div>
 
-            {/* About Dropdown */}
             <div
               className="relative"
               onMouseEnter={() => openDropdown('about')}
@@ -472,10 +479,15 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
             >
               <Link
                 href="/about"
-                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white/95 transition hover:bg-white/10 whitespace-nowrap shrink-0"
+                onClick={() => setOpenMenu(null)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-white transition hover:bg-white/10 whitespace-nowrap shrink-0"
               >
                 <span>About</span>
-                <ChevronDown className="h-3.5 w-3.5 text-secondary-light" />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-secondary-light transition-transform ${
+                    openMenu === 'about' ? 'rotate-180' : ''
+                  }`}
+                />
               </Link>
               {openMenu === 'about' && (
                 <div className="absolute right-0 top-full z-50 w-56 pt-2">
@@ -496,17 +508,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
             </div>
           </nav>
 
-          {/* Zone 3: Actions */}
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label="Search treks"
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 text-white transition hover:bg-white/10 md:hidden"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-
             <Link
               href="/wishlist"
               aria-label={`Wishlist (${wishlistCount})`}
@@ -536,15 +538,15 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
 
             <Link
               href={user ? '/account' : '/login'}
-              className="hidden h-10 items-center gap-1.5 rounded-lg border border-white/20 px-3 text-xs font-semibold text-white transition hover:bg-white/10 sm:inline-flex whitespace-nowrap shrink-0"
+              className="hidden items-center gap-1.5 rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/10 sm:inline-flex whitespace-nowrap shrink-0"
             >
               <User className="h-3.5 w-3.5" />
-              <span>{user ? user.fullName.split(' ')[0] : 'Sign In'}</span>
+              <span>{user ? user.fullName.split(' ')[0] : 'Login / Register'}</span>
             </Link>
 
             <Link
               href="/booking"
-              className="hidden h-10 items-center rounded-lg bg-accent px-4 text-xs font-semibold text-white transition hover:bg-accent/90 sm:inline-flex whitespace-nowrap shrink-0"
+              className="inline-flex items-center rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/25 transition hover:bg-primary-hover sm:text-sm whitespace-nowrap shrink-0"
             >
               Book Now
             </Link>
@@ -552,8 +554,8 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              aria-label="Open menu"
-              className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 text-white lg:hidden"
+              aria-label="Open navigation menu"
+              className="inline-flex rounded-lg border border-white/20 p-2 text-white lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -561,7 +563,6 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
         </div>
       </header>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/60 lg:hidden"
@@ -578,7 +579,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                aria-label="Close menu"
+                aria-label="Close navigation menu"
                 className="rounded-lg border border-border p-1.5 text-ink-muted"
               >
                 <X className="h-4 w-4" />
@@ -592,7 +593,8 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                   label: 'Treks',
                   links: [
                     { label: 'All Treks', href: '/treks' },
-                    { label: 'Upcoming Departures', href: '/upcoming-treks' },
+                    { label: 'Upcoming Treks', href: '/upcoming-treks' },
+                    { label: 'Trek Updates & Weather', href: '/trek-updates' },
                     { label: 'Suggest Me a Trek', href: '/suggest-trek' },
                     ...TREK_SEASON_OPTIONS.map((s) => ({
                       label: `${s.label} Treks`,
@@ -600,9 +602,9 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                     })),
                   ],
                 },
-                { key: 'tours' as const, label: 'Tours & Custom', links: TOURS_MENU_LINKS },
-                { key: 'learn' as const, label: 'Journal & Guides', links: LEARN_MENU_LINKS },
-                { key: 'about' as const, label: 'About & Support', links: ABOUT_MENU_LINKS },
+                { key: 'tours' as const, label: 'Tours & Customization', links: TOURS_MENU_LINKS },
+                { key: 'learn' as const, label: 'Learn', links: LEARN_MENU_LINKS },
+                { key: 'about' as const, label: 'About', links: ABOUT_MENU_LINKS },
               ].map((section) => (
                 <div key={section.key} className="rounded-lg border border-border/70">
                   <button
@@ -620,7 +622,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                     />
                   </button>
                   {mobileSection === section.key && (
-                    <div className="border-t border-border/60 px-3.5 py-2 space-y-1">
+                    <div className="space-y-1 border-t border-border/60 px-3.5 py-2">
                       {section.links.map((link) => (
                         <Link
                           key={link.href}
@@ -661,7 +663,7 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center justify-center rounded-lg border border-primary/30 bg-primary/5 py-2.5 text-xs font-semibold text-primary"
                 >
-                  {user ? user.fullName.split(' ')[0] : 'Sign In / Register'}
+                  {user ? user.fullName.split(' ')[0] : 'Login / Register'}
                 </Link>
                 <button
                   type="button"
@@ -678,8 +680,6 @@ export function Header({ company, popularTreks, leavingSoonBatches }: HeaderProp
           </div>
         </div>
       )}
-
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </>
   );
 }

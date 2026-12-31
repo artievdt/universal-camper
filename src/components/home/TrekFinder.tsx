@@ -23,7 +23,8 @@ export function TrekFinder() {
   const { data: locations = [], isLoading } = useQuery({
     queryKey: ['trek-locations'],
     queryFn: ({ signal }) => fetchTrekLocations(signal),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
   });
 
   const handleSubmit = (e: React.FormEvent) => {

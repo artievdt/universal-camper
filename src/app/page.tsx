@@ -17,7 +17,6 @@ import { TrekFinder } from '@/components/home/TrekFinder';
 import { TrekCard } from '@/components/treks/TrekCard';
 import { buildTrekHref, slugify } from '@/lib/helper';
 import { buildPageMetadata } from '@/lib/seo';
-import { fetchWebBanners } from '@/lib/services/banner.service';
 import { fetchCareers } from '@/lib/services/career.service';
 import { fetchWebTestimonials } from '@/lib/services/testimonial.service';
 import { fetchTrekLocations, getAllTreks } from '@/lib/services/trek.service';
@@ -116,8 +115,7 @@ const SAFETY_PILLARS = [
 ];
 
 export default async function HomePage() {
-  const [banners, treks, locations, testimonialsRes, careers] = await Promise.all([
-    fetchWebBanners(),
+  const [treks, locations, testimonialsRes, careers] = await Promise.all([
     getAllTreks(),
     fetchTrekLocations(),
     fetchWebTestimonials({ page: 1, limit: 6 }),
@@ -128,13 +126,10 @@ export default async function HomePage() {
 
   return (
     <>
-      {/* 1. Full-bleed Live Banner Hero */}
-      <HeroCarousel initialBanners={banners} />
+      <HeroCarousel />
 
-      {/* 2. Floating Trek Finder Bar (Difficulty UI label -> `grade` backend key) */}
       <TrekFinder />
 
-      {/* 3. Signature Live Treks */}
       <section
         aria-labelledby="featured-treks-heading"
         className="mx-auto max-w-7xl px-4 pb-16 pt-20 sm:px-6 lg:px-8"
@@ -195,7 +190,6 @@ export default async function HomePage() {
         )}
       </section>
 
-      {/* 4. Explore by Season */}
       <section aria-labelledby="seasons-heading" className="border-y border-border bg-surface py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-4 pb-8">
@@ -249,7 +243,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 5. Browse by Difficulty (sends backend key `grade`) */}
       <section
         aria-labelledby="difficulty-heading"
         className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
@@ -297,7 +290,6 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 6. Live Regions Directory */}
       {locations.length > 0 && (
         <section
           aria-labelledby="regions-heading"
@@ -342,7 +334,6 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* 7. Why Trek With Universal Camper */}
       <section
         aria-labelledby="why-heading"
         className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8"
@@ -392,15 +383,12 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* 8. Live Testimonials */}
       <div className="border-t border-border bg-surface-muted/40">
         <TestimonialsSection initialItems={testimonialsRes.items} />
       </div>
 
-      {/* 9. Government Registrations & Certifications */}
       <GovernmentRegistrationsSection />
 
-      {/* 10. Open Careers Teaser (live from /careers/web) */}
       {careers.length > 0 && (
         <section
           aria-labelledby="careers-teaser-heading"
@@ -435,7 +423,6 @@ export default async function HomePage() {
         </section>
       )}
 
-      {/* 11. Closing Editorial CTA */}
       <section className="mx-auto max-w-7xl px-4 pb-20 pt-4 sm:px-6 lg:px-8">
         <div className="overflow-hidden rounded-3xl bg-primary-dark px-6 py-14 text-center text-white sm:px-12">
           <Compass className="mx-auto h-9 w-9 text-secondary" />

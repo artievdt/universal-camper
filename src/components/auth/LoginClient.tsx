@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { ArrowRight, KeyRound, Lock, Mail, Phone, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useToast } from '@/components/providers/ToastProvider';
 import { resetPassword } from '@/lib/services/auth.service';
 
 type AuthMode = 'login' | 'register' | 'forgot';
@@ -16,6 +17,7 @@ interface LoginClientProps {
 export function LoginClient({ initialMode = 'login' }: LoginClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { showToast } = useToast();
   const nextPath = searchParams.get('next');
   const safeNext = nextPath && nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/account';
 
@@ -46,7 +48,9 @@ export function LoginClient({ initialMode = 'login' }: LoginClientProps) {
       await login({ identifier: identifier.trim(), password, accountType: 'Customer' });
       router.push(safeNext);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in. Please check your credentials.');
+      const msg = err instanceof Error ? err.message : 'Unable to sign in. Please check your credentials.';
+      setError(msg);
+      showToast({ title: 'Sign In Failed', message: msg, variant: 'error' });
     } finally {
       setBusy(false);
     }
@@ -77,7 +81,9 @@ export function LoginClient({ initialMode = 'login' }: LoginClientProps) {
         setMode('login');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create your account. Please try again.');
+      const msg = err instanceof Error ? err.message : 'Could not create your account. Please try again.';
+      setError(msg);
+      showToast({ title: 'Registration Failed', message: msg, variant: 'error' });
     } finally {
       setBusy(false);
     }
@@ -94,12 +100,16 @@ export function LoginClient({ initialMode = 'login' }: LoginClientProps) {
     setBusy(true);
     try {
       const msg = await resetPassword(identifier.trim(), newPassword);
-      setNotice(msg || 'Password updated. You can now sign in.');
+      const text = msg || 'Password updated. You can now sign in.';
+      setNotice(text);
+      showToast({ title: 'Password Updated', message: text, variant: 'success' });
       setMode('login');
       setPassword('');
       setNewPassword('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reset password right now.');
+      const msg = err instanceof Error ? err.message : 'Unable to reset password right now.';
+      setError(msg);
+      showToast({ title: 'Reset Failed', message: msg, variant: 'error' });
     } finally {
       setBusy(false);
     }

@@ -11,6 +11,7 @@ import { Header } from '@/components/layout/Header';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { CartProvider } from '@/components/providers/CartProvider';
 import { QueryProvider } from '@/components/providers/QueryProvider';
+import { ToastProvider } from '@/components/providers/ToastProvider';
 import { WishlistProvider } from '@/components/providers/WishlistProvider';
 import { getCompanyInfo } from '@/lib/config/site';
 import { buildOrganizationJsonLd, buildWebsiteJsonLd, getSiteUrl } from '@/lib/seo';
@@ -116,22 +117,24 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         )}
 
         <QueryProvider>
-          <AuthProvider>
-            <WishlistProvider>
-              <CartProvider>
-                <Header
-                  company={company}
-                  popularTreks={allTreks}
-                  leavingSoonBatches={[]}
-                />
-                <main className="flex-1">{children}</main>
-                <TrustedPartnersSection />
-                <Footer />
-                <CartDrawer />
-                <WhatsAppFloatingButton />
-              </CartProvider>
-            </WishlistProvider>
-          </AuthProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <WishlistProvider>
+                <CartProvider>
+                  <Header
+                    company={company}
+                    popularTreks={allTreks}
+                    leavingSoonBatches={[]}
+                  />
+                  <main className="flex-1">{children}</main>
+                  <TrustedPartnersSection />
+                  <Footer />
+                  <CartDrawer />
+                  <WhatsAppFloatingButton />
+                </CartProvider>
+              </WishlistProvider>
+            </AuthProvider>
+          </ToastProvider>
         </QueryProvider>
       </body>
     </html>

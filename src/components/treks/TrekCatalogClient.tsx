@@ -44,7 +44,8 @@ export function TrekCatalogClient() {
   const { data: locationOptions = [], isLoading: isLocationsLoading } = useQuery({
     queryKey: ['trek-locations'],
     queryFn: ({ signal }) => fetchTrekLocations(signal),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
   });
 
   const queryString = useMemo(() => {
@@ -59,9 +60,13 @@ export function TrekCatalogClient() {
     return params.toString();
   }, [appliedQ, values.month, values.season, values.location, values.grade, values.duration, values.sort]);
 
+  const currentSearch = searchParams.toString();
+
   useEffect(() => {
-    router.replace(queryString ? `/treks?${queryString}` : '/treks', { scroll: false });
-  }, [queryString, router]);
+    if (queryString !== currentSearch) {
+      router.replace(queryString ? `/treks?${queryString}` : '/treks', { scroll: false });
+    }
+  }, [queryString, currentSearch, router]);
 
   const {
     data,
@@ -92,7 +97,10 @@ export function TrekCatalogClient() {
         signal
       ),
     getNextPageParam: (lastPage) => (lastPage.hasNextPage ? lastPage.page + 1 : undefined),
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   });
 
   const treks = useMemo(() => {
@@ -192,7 +200,6 @@ export function TrekCatalogClient() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
-      {/* Top Horizontal Filter Bar */}
       <div className="hidden rounded-2xl border border-border bg-surface p-5 shadow-xs lg:block">
         <div className="flex items-center gap-4">
           <form onSubmit={handleSearchSubmit} className="relative flex flex-1 items-center">
@@ -296,7 +303,6 @@ export function TrekCatalogClient() {
         </div>
       </div>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div
           className="fixed inset-0 z-50 flex lg:hidden"
@@ -324,7 +330,6 @@ export function TrekCatalogClient() {
         </div>
       )}
 
-      {/* Results Toolbar */}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-center gap-2 text-sm text-ink-muted">
           <Compass
@@ -362,7 +367,6 @@ export function TrekCatalogClient() {
         </div>
       </div>
 
-      {/* Active Filters Summary */}
       {activeFilters.length > 0 && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {activeFilters.map((chip) => (
@@ -379,7 +383,6 @@ export function TrekCatalogClient() {
         </div>
       )}
 
-      {/* Full-Width 3-Column Trek Card Grid */}
       {isLoading ? (
         <div className="mt-8">
           <PageLoader showSkeleton skeletonCount={6} skeletonColumns={3} />

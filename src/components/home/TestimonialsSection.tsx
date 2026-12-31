@@ -3,6 +3,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ExternalLink, Quote, Star } from 'lucide-react';
 import { InfiniteScrollSentinel } from '@/components/common/InfiniteScrollSentinel';
+import { SafeImage } from '@/components/common/SafeImage';
 import { getCompanyInfo } from '@/lib/config/site';
 import { fetchWebTestimonials, type WebTestimonial } from '@/lib/services/testimonial.service';
 
@@ -122,12 +123,14 @@ export function TestimonialsSection({
 
                 <figcaption className="mt-5 flex items-center gap-3 border-t border-border/70 pt-4">
                   {t.image ? (
-                    <img
-                      src={t.image}
-                      alt={t.name}
-                      referrerPolicy="no-referrer"
-                      className="h-10 w-10 rounded-full object-cover"
-                    />
+                    <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full bg-surface-muted">
+                      <SafeImage
+                        src={t.image}
+                        alt={t.name}
+                        sizes="40px"
+                        className="object-cover"
+                      />
+                    </div>
                   ) : (
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 font-display text-sm font-bold text-primary">
                       {t.name.charAt(0).toUpperCase()}

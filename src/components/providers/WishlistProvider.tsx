@@ -9,14 +9,20 @@ import {
 } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useToast } from '@/components/providers/ToastProvider';
 import {
   deleteWishlistItem,
   fetchWishlist,
+  getWishlistTrek,
   getWishlistTrekId,
   toggleWishlist,
   type WishlistItem,
 } from '@/lib/services/wishlist.service';
 import type { Trek } from '@/types/domain';
+
+interface WishlistActionOptions {
+  silent?: boolean;
+}
 
 interface WishlistContextValue {
   items: WishlistItem[];
@@ -24,8 +30,8 @@ interface WishlistContextValue {
   isLoading: boolean;
   isMutating: boolean;
   isWishlisted: (trekId: string) => boolean;
-  toggle: (trek: Trek) => Promise<void>;
-  removeById: (wishlistId: string) => Promise<void>;
+  toggle: (trek: Trek, options?: WishlistActionOptions) => Promise<void>;
+  removeById: (wishlistId: string, options?: WishlistActionOptions) => Promise<void>;
 }
 
 const WishlistContext = createContext<WishlistContextValue | null>(null);
@@ -33,12 +39,14 @@ const WishlistContext = createContext<WishlistContextValue | null>(null);
 export function WishlistProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { token } = useAuth();
+  const { showToast } = useToast();
   const hasToken = Boolean(token);
 
   const { data: items = [], isLoading } = useQuery<WishlistItem[]>({
     queryKey: ['wishlist', hasToken],
     queryFn: () => fetchWishlist(token),
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: false,
   });
 
   const toggleMutation = useMutation({
@@ -58,6 +66,11 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
       if (context?.prev) {
         queryClient.setQueryData(['wishlist', hasToken], context.prev);
       }
+      showToast({
+        title: 'Wishlist',
+        message: 'Could not update your wishlist. Please try again.',
+        variant: 'error',
+      });
     },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['wishlist'] });
@@ -66,6 +79,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
 
   const removeMutation = useMutation({
     mutationFn: (wishlistId: string) => deleteWishlistItem(wishlistId, token),
+    onError: () => {
+      showToast({
+        title: 'Wishlist',
+        message: 'Could not remove item from your wishlist.',
+        variant: 'error',
+      });
+    },
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['wishlist'] });
     },
@@ -77,18 +97,38 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
   );
 
   const toggle = useCallback(
-    async (trek: Trek) => {
+    async (trek: Trek, options?: WishlistActionOptions) => {
       const nextStatus = !isWishlisted(trek._id);
       await toggleMutation.mutateAsync({ trek, nextStatus });
+      if (!options?.silent) {
+        showToast({
+          title: nextStatus ? 'Saved to Wishlist' : 'Removed from Wishlist',
+          message: nextStatus
+            ? `${trek.name} has been added to your wishlist.`
+            : `${trek.name} has been removed from your wishlist.`,
+          variant: nextStatus ? 'success' : 'info',
+        });
+      }
     },
-    [isWishlisted, toggleMutation]
+    [isWishlisted, toggleMutation, showToast]
   );
 
   const removeById = useCallback(
-    async (wishlistId: string) => {
+    async (wishlistId: string, options?: WishlistActionOptions) => {
+      const target = items.find((item) => item._id === wishlistId);
+      const trekName = target ? getWishlistTrek(target)?.name : undefined;
       await removeMutation.mutateAsync(wishlistId);
+      if (!options?.silent) {
+        showToast({
+          title: 'Removed from Wishlist',
+          message: trekName
+            ? `${trekName} removed from your wishlist.`
+            : 'Trek removed from your wishlist.',
+          variant: 'info',
+        });
+      }
     },
-    [removeMutation]
+    [items, removeMutation, showToast]
   );
 
   const value = useMemo<WishlistContextValue>(

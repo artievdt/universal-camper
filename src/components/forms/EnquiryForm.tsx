@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CheckCircle2, Send } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useToast } from '@/components/providers/ToastProvider';
 import { trackEnquirySubmit } from '@/lib/analytics';
 import { submitEnquiry } from '@/lib/services/enquiry.service';
 import { enquirySchema, type EnquiryInput } from '@/lib/validation';
@@ -21,6 +22,7 @@ export function EnquiryForm({
   heading = 'Send an Enquiry to Our Operations Desk',
   showOrganizationField = false,
 }: EnquiryFormProps) {
+  const { showToast } = useToast();
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -50,13 +52,19 @@ export function EnquiryForm({
       const data = await submitEnquiry(values);
       trackEnquirySubmit(values.enquiryType, values.destinationOrTrek);
       setSubmittedRef(data.referenceId || 'LOGGED');
+      showToast({
+        title: 'Enquiry Sent',
+        message: 'Our operations team will get back to you within one business day.',
+        variant: 'success',
+      });
       reset();
     } catch (err) {
-      setServerError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Unable to submit enquiry right now. Please call +91 8777208318.'
-      );
+          : 'Unable to submit enquiry right now. Please call +91 8777208318.';
+      setServerError(msg);
+      showToast({ title: 'Enquiry Failed', message: msg, variant: 'error' });
     }
   };
 

@@ -12,8 +12,10 @@ import {
   ShoppingBag,
   User,
 } from 'lucide-react';
+import { SafeImage } from '@/components/common/SafeImage';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useCart } from '@/components/providers/CartProvider';
+import { useToast } from '@/components/providers/ToastProvider';
 import { formatDifficultyLabel, getImageUrl } from '@/lib/helper';
 import { formatInr } from '@/lib/pricing';
 import {
@@ -41,6 +43,7 @@ function makeEmptyTraveller(fullName = ''): TravellerInput {
 export function BookingClient() {
   const searchParams = useSearchParams();
   const { user, token } = useAuth();
+  const { showToast } = useToast();
   const { items, subtotalInr, gstAmountInr, totalInr, travellerTotal, clearAll } = useCart();
 
   const [step, setStep] = useState<Step>(1);
@@ -110,6 +113,7 @@ export function BookingClient() {
     const validationError = validateStep2();
     if (validationError) {
       setError(validationError);
+      showToast({ title: 'Check Details', message: validationError, variant: 'error' });
       setStep(2);
       return;
     }
@@ -160,10 +164,14 @@ export function BookingClient() {
         createdAtIso: new Date().toISOString(),
       } as unknown as BookingRecord;
       saveLocalBookings([localRecord, ...readLocalBookings()].slice(0, 20));
-      await clearAll();
+      await clearAll({ silent: true });
       setConfirmation({ reference: ref, total: totalInr, email: contactEmail.trim(), apiPending: false });
+      showToast({
+        title: 'Booking Initiated',
+        message: `Reference ${ref} created successfully.`,
+        variant: 'success',
+      });
     } catch {
-      // Backend /bookings endpoint may not be live yet — save request reference locally & notify user honestly.
       const ref = `UC-REQ-${Date.now().toString().slice(-6)}`;
       const localRecord = {
         bookingReference: ref,
@@ -184,6 +192,11 @@ export function BookingClient() {
       } as unknown as BookingRecord;
       saveLocalBookings([localRecord, ...readLocalBookings()].slice(0, 20));
       setConfirmation({ reference: ref, total: totalInr, email: contactEmail.trim(), apiPending: true });
+      showToast({
+        title: 'Request Saved',
+        message: `Booking request ${ref} saved locally.`,
+        variant: 'info',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -307,12 +320,14 @@ export function BookingClient() {
                   key={item.id}
                   className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5 sm:flex-row sm:items-center"
                 >
-                  <img
-                    src={getImageUrl(item.thumbnail) || FALLBACK_IMG}
-                    alt={item.trekName}
-                    referrerPolicy="no-referrer"
-                    className="h-24 w-36 shrink-0 rounded-xl object-cover"
-                  />
+                  <div className="relative h-24 w-36 shrink-0 overflow-hidden rounded-xl bg-surface-muted">
+                    <SafeImage
+                      src={getImageUrl(item.thumbnail) || FALLBACK_IMG}
+                      alt={item.trekName}
+                      sizes="144px"
+                      className="object-cover"
+                    />
+                  </div>
                   <div className="min-w-0 flex-1">
                     <h3 className="font-display text-lg font-bold text-ink">{item.trekName}</h3>
                     <p className="mt-0.5 text-xs text-ink-muted">

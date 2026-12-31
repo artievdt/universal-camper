@@ -50,30 +50,6 @@ interface TrekLocationsApiResponse {
   };
 }
 
-export interface GlobalSearchResponse {
-  treks: {
-    _id: string;
-    slug: string;
-    slugUrl: string;
-    name: string;
-    region: string;
-    durationDays: number;
-    grade: string;
-    startingPriceInr: number | null;
-    heroImage: string;
-  }[];
-  categories: {
-    label: string;
-    href: string;
-    subtitle: string;
-  }[];
-  blogs: {
-    slug: string;
-    title: string;
-    category: string;
-  }[];
-}
-
 function getPayload(response: unknown): any {
   if (!response || typeof response !== 'object') return response;
   const result = response as Record<string, any>;
@@ -188,10 +164,6 @@ function normalizeTrekResponse(
   };
 }
 
-/**
- * GET /api/v1/treks/web
- * Always sends difficulty under the backend key `grade`.
- */
 export async function fetchFilteredTreks(
   params: TrekFilterParams,
   signal?: AbortSignal,
@@ -229,11 +201,11 @@ export async function fetchFilteredTreks(
     params: query,
     signal,
     headers: buildAuthHeaders(token),
+    next: typeof window === 'undefined' && !signal ? { revalidate: 60 } : undefined,
   });
 
   const normalized = normalizeTrekResponse(response, params.page ?? 1, params.limit ?? 12);
 
-  // Optional client-side duration refinement since Swagger /treks/web doesn't list a duration param
   let finalTreks = normalized.treks;
   if (params.duration && params.duration !== 'all') {
     finalTreks = finalTreks.filter((trek) => {
@@ -256,12 +228,12 @@ export async function fetchFilteredTreks(
   };
 }
 
-/**
- * GET /api/v1/treks/locations
- */
 export async function fetchTrekLocations(signal?: AbortSignal): Promise<TrekLocationOption[]> {
   try {
-    const response = await apiGet<TrekLocationsApiResponse>('treks/locations', { signal });
+    const response = await apiGet<TrekLocationsApiResponse>('treks/locations', {
+      signal,
+      next: typeof window === 'undefined' && !signal ? { revalidate: 300 } : undefined,
+    });
     const states = response?.data?.state ?? [];
     const options: TrekLocationOption[] = states
       .filter((state) => typeof state.name === 'string' && state.name.trim().length > 0)
@@ -307,9 +279,6 @@ export async function getTrekBySlug(slug: string): Promise<Trek | null> {
 
 export type TrekApiRecord = Record<string, unknown>;
 
-/**
- * GET /api/v1/treks/web/{id}
- */
 export async function fetchTrekById(
   id: string,
   signal?: AbortSignal,
@@ -339,9 +308,6 @@ export async function fetchTrekById(
   return payload as TrekApiRecord;
 }
 
-/**
- * Extracts real departure batches from live treks via /treks/web/{id}?isDeparture=true
- */
 export async function fetchUpcomingBatchesFromTreks(signal?: AbortSignal): Promise<TrekBatch[]> {
   try {
     const treks = await getAllTreks(signal);
@@ -402,88 +368,4 @@ export async function fetchUpcomingBatchesFromTreks(signal?: AbortSignal): Promi
   } catch {
     return [];
   }
-}
-
-/**
- * Live search backed directly by GET /api/v1/treks/web?search=...
- */
-export async function fetchGlobalSearch(
-  query: string,
-  signal?: AbortSignal
-): Promise<GlobalSearchResponse> {
-  const trimmed = query.trim();
-  if (!trimmed) {
-    return { treks: [], categories: [], blogs: [] };
-  }
-
-  const res = await fetchFilteredTreks({ q: trimmed, page: 1, limit: 6 }, signal);
-
-  const categories: GlobalSearchResponse['categories'] = [];
-  const lower = trimmed.toLowerCase();
-  const seasons = ['winter', 'spring', 'summer', 'monsoon', 'autumn'];
-  const grades = ['easy', 'moderate', 'difficult'];
-  const months = [
-    'january',
-    'february',
-    'march',
-    'april',
-    'may',
-    'june',
-    'july',
-    'august',
-    'september',
-    'october',
-    'november',
-    'december',
-  ];
-
-  seasons.forEach((s) => {
-    if (s.includes(lower)) {
-      categories.push({
-        label: `${s[0].toUpperCase()}${s.slice(1)} Treks`,
-        href: `/treks/category/season/${s}`,
-        subtitle: 'Season',
-      });
-    }
-  });
-  grades.forEach((g) => {
-    if (g.includes(lower)) {
-      categories.push({
-        label: `${g[0].toUpperCase()}${g.slice(1)} Difficulty`,
-        href: `/treks/category/grade/${g}`,
-        subtitle: 'Difficulty',
-      });
-    }
-  });
-  months.forEach((m) => {
-    if (m.includes(lower)) {
-      categories.push({
-        label: `${m[0].toUpperCase()}${m.slice(1)} Treks`,
-        href: `/treks/category/month/${m}`,
-        subtitle: 'Month',
-      });
-    }
-  });
-
-  return {
-    treks: res.treks.map((t) => {
-      const daysMatch = String(
-        t.highlights?.find((h) => ['days', 'duration'].includes(h.key?.toLowerCase() ?? ''))
-          ?.value ?? ''
-      ).match(/\d+/);
-      return {
-        _id: t._id,
-        slug: t.slugUrl,
-        slugUrl: t.slugUrl,
-        name: t.name,
-        region: t.stateId || t.countryId || '',
-        durationDays: daysMatch ? Number(daysMatch[0]) : 5,
-        grade: t.grade,
-        startingPriceInr: t.price,
-        heroImage: t.thumbnail || '',
-      };
-    }),
-    categories: categories.slice(0, 4),
-    blogs: [],
-  };
 }

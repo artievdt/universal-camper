@@ -25,6 +25,8 @@ export type ApiRequestOptions = {
   cache?: RequestCache;
 };
 
+const inFlightGets = new Map<string, Promise<unknown>>();
+
 function buildUrl(endpoint: string, params?: ApiRequestOptions['params']): string {
   const path = endpoint.replace(/^\/+/, '');
   const url = new URL(`${API_BASE_URL}/${path}`);
@@ -40,10 +42,10 @@ function buildUrl(endpoint: string, params?: ApiRequestOptions['params']): strin
   return url.toString();
 }
 
-async function apiRequest<T>(
-  endpoint: string,
+async function executeRequest<T>(
+  url: string,
   method: string,
-  options: ApiRequestOptions = {}
+  options: ApiRequestOptions
 ): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
@@ -70,7 +72,7 @@ async function apiRequest<T>(
     delete fetchInit.cache;
   }
 
-  const response = await fetch(buildUrl(endpoint, options.params), fetchInit);
+  const response = await fetch(url, fetchInit);
 
   if (!response.ok) {
     let message = `API request failed (${response.status})`;
@@ -91,7 +93,7 @@ async function apiRequest<T>(
         message = candidate.join(', ');
       }
     } catch {
-      // Keep default status message.
+      errorData = undefined;
     }
 
     throw new ApiError(message, response.status, errorData);
@@ -102,6 +104,30 @@ async function apiRequest<T>(
   }
 
   return (await response.json()) as T;
+}
+
+function apiRequest<T>(
+  endpoint: string,
+  method: string,
+  options: ApiRequestOptions = {}
+): Promise<T> {
+  const url = buildUrl(endpoint, options.params);
+  const canDedupe = method === 'GET' && !options.signal;
+
+  if (canDedupe) {
+    const authHeader = new Headers(options.headers).get('Authorization') ?? '';
+    const key = `${url}::${authHeader}`;
+    const existing = inFlightGets.get(key);
+    if (existing) return existing as Promise<T>;
+
+    const promise = executeRequest<T>(url, method, options).finally(() => {
+      inFlightGets.delete(key);
+    });
+    inFlightGets.set(key, promise);
+    return promise;
+  }
+
+  return executeRequest<T>(url, method, options);
 }
 
 export function buildAuthHeaders(token?: string | null): HeadersInit | undefined {

@@ -130,7 +130,6 @@ export function TrekDetailActions({
         </button>
       </div>
 
-      {/* Departure Batch Selector */}
       {departures.length > 0 && (
         <div className="mt-4">
           <label className="flex items-center gap-1.5 text-xs font-semibold text-ink">
@@ -152,7 +151,6 @@ export function TrekDetailActions({
         </div>
       )}
 
-      {/* Travellers */}
       <div className="mt-4 flex items-center justify-between">
         <span className="text-xs font-semibold text-ink">Travellers</span>
         <div className="inline-flex items-center rounded-lg border border-border bg-canvas">
@@ -178,7 +176,6 @@ export function TrekDetailActions({
         </div>
       </div>
 
-      {/* Add-ons */}
       <div className="mt-4 space-y-2.5 border-t border-border/70 pt-4 text-xs">
         <label className="flex cursor-pointer items-center justify-between gap-2 text-ink">
           <span>Include transit hub pickup (+₹1,200/person)</span>
@@ -202,7 +199,6 @@ export function TrekDetailActions({
         </label>
       </div>
 
-      {/* Summary */}
       {price.totalAmountInr !== null && (
         <div className="mt-4 space-y-1 border-t border-border/70 pt-3 text-xs">
           <div className="flex justify-between text-ink-muted">
@@ -220,7 +216,6 @@ export function TrekDetailActions({
         </div>
       )}
 
-      {/* Actions */}
       <div className="mt-5 space-y-2.5">
         <button
           type="button"

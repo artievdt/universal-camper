@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Heart, ShoppingBag, Trash2 } from 'lucide-react';
 import { InfiniteScrollSentinel } from '@/components/common/InfiniteScrollSentinel';
+import { SafeImage } from '@/components/common/SafeImage';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useCart } from '@/components/providers/CartProvider';
+import { useToast } from '@/components/providers/ToastProvider';
 import { useWishlist } from '@/components/providers/WishlistProvider';
 import { buildTrekHref, formatDifficultyLabel, getImageUrl } from '@/lib/helper';
 import { formatInr } from '@/lib/pricing';
@@ -23,6 +25,7 @@ export default function WishlistPage() {
   const { user, token } = useAuth();
   const { items: localItems, removeById } = useWishlist();
   const { addToCart } = useCart();
+  const { showToast } = useToast();
 
   const {
     data,
@@ -38,7 +41,8 @@ export default function WishlistPage() {
       fetchWishlistPaginated({ page: pageParam, limit: PAGE_LIMIT }, token),
     getNextPageParam: (lastPage) => (lastPage.hasNextPage ? lastPage.page + 1 : undefined),
     enabled: Boolean(token),
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: false,
   });
 
   const displayItems: WishlistItem[] = token
@@ -46,8 +50,13 @@ export default function WishlistPage() {
     : localItems;
 
   const handleMoveToBag = async (item: WishlistItem, trek: Trek) => {
-    await addToCart({ trek, travellers: 1 }, true);
-    await removeById(item._id);
+    await addToCart({ trek, travellers: 1 }, true, { silent: true });
+    await removeById(item._id, { silent: true });
+    showToast({
+      title: 'Moved to Bag',
+      message: `${trek.name} moved from wishlist to your Trek Bag.`,
+      variant: 'success',
+    });
   };
 
   return (
@@ -121,13 +130,13 @@ export default function WishlistPage() {
                 >
                   <Link
                     href={buildTrekHref({ slug, _id: trekId })}
-                    className="aspect-[16/10] overflow-hidden bg-surface-muted"
+                    className="relative aspect-[16/10] overflow-hidden bg-surface-muted"
                   >
-                    <img
+                    <SafeImage
                       src={img}
                       alt={name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      className="object-cover transition-transform duration-500 hover:scale-105"
                     />
                   </Link>
 

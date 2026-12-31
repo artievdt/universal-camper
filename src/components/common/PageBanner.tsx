@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { JsonLd } from '@/components/common/JsonLd';
+import { SafeImage } from '@/components/common/SafeImage';
 import { buildBreadcrumbJsonLd } from '@/lib/seo';
 import { getImageUrl } from '@/lib/helper';
 
@@ -34,12 +35,12 @@ export function PageBanner({
     <section className="relative overflow-hidden bg-primary-dark text-white">
       <JsonLd data={buildBreadcrumbJsonLd(breadcrumbs)} />
       <div className="absolute inset-0">
-        <img
+        <SafeImage
           src={safeImage}
           alt={imageAlt}
-          loading="eager"
-          referrerPolicy="no-referrer"
-          className="h-full w-full object-cover object-center opacity-45"
+          priority
+          sizes="100vw"
+          className="object-cover object-center opacity-45"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-primary-dark via-primary-dark/70 to-primary-dark/50" />
       </div>

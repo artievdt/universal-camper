@@ -3,7 +3,9 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Check, Heart, Mountain, ShoppingBag } from 'lucide-react';
+import { SafeImage } from '@/components/common/SafeImage';
 import { useCart } from '@/components/providers/CartProvider';
+import { useToast } from '@/components/providers/ToastProvider';
 import { useWishlist } from '@/components/providers/WishlistProvider';
 import { buildTrekHref, formatDifficultyLabel, getImageUrl } from '@/lib/helper';
 import { formatInr } from '@/lib/pricing';
@@ -27,6 +29,7 @@ export function TrekCard({
 }: TrekCardProps) {
   const { isWishlisted, toggle, isMutating } = useWishlist();
   const { addToCart, isInCart } = useCart();
+  const { showToast } = useToast();
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [addingToBag, setAddingToBag] = useState(false);
 
@@ -68,6 +71,7 @@ export function TrekCard({
     if (addingToBag) return;
     setAddingToBag(true);
     try {
+      const moving = isWishlistPage && showMoveToBag && Boolean(onWishlistRemove);
       await addToCart(
         {
           trek,
@@ -75,10 +79,16 @@ export function TrekCard({
           unitPriceInr: numericPrice,
           durationDays: parseDurationDays(trek),
         },
-        true
+        true,
+        { silent: moving }
       );
-      if (isWishlistPage && showMoveToBag && onWishlistRemove) {
-        onWishlistRemove();
+      if (moving) {
+        onWishlistRemove?.();
+        showToast({
+          title: 'Moved to Bag',
+          message: `${trek.name} moved from wishlist to your Trek Bag.`,
+          variant: 'success',
+        });
       }
     } finally {
       setAddingToBag(false);
@@ -87,22 +97,19 @@ export function TrekCard({
 
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
-      {/* Media */}
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface-muted">
         <Link
           href={trekHref}
-          className="block h-full w-full"
+          className="relative block h-full w-full"
           aria-label={`View ${trek.name || 'trek'} itinerary and details`}
         >
           {showImage ? (
-            <img
+            <SafeImage
               src={imageSrc}
               alt={`${trek.name || 'Himalayan Trek'} ${regionLabel ? `in ${regionLabel}` : ''}`.trim()}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
               onError={() => setFailedSrc(imageSrc)}
-              className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+              className="object-cover object-center transition-transform duration-500 group-hover:scale-105"
             />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-primary/15 via-surface-muted to-secondary-light/40 px-4 text-center">
@@ -114,14 +121,12 @@ export function TrekCard({
           )}
         </Link>
 
-        {/* Subtle Top-Left Label (single text tag max) */}
         {trek.badge?.trim() && (
           <span className="pointer-events-none absolute left-3 top-3 rounded-md bg-primary-dark/80 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white backdrop-blur-xs">
             {trek.badge.trim()}
           </span>
         )}
 
-        {/* Wishlist Action */}
         <button
           type="button"
           onClick={() => void handleWishlistClick()}
@@ -143,12 +148,9 @@ export function TrekCard({
         </button>
       </div>
 
-      {/* Body */}
       <div className="flex flex-1 flex-col p-5">
         {metaParts.length > 0 && (
-          <p className="text-xs font-medium text-ink-muted">
-            {metaParts.join(' · ')}
-          </p>
+          <p className="text-xs font-medium text-ink-muted">{metaParts.join(' · ')}</p>
         )}
 
         <h3 className="mt-2 font-display text-lg font-bold leading-snug text-ink">
@@ -163,7 +165,6 @@ export function TrekCard({
           </p>
         )}
 
-        {/* Bottom Baseline Row */}
         <div className="mt-auto flex items-end justify-between gap-3 border-t border-border/70 pt-4">
           <div className="min-w-0">
             <span className="block text-[11px] font-medium text-ink-muted">

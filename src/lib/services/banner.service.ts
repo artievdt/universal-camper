@@ -22,6 +22,7 @@ export async function fetchWebBanners(signal?: AbortSignal): Promise<WebBanner[]
     const response = await apiGet<BannerApiResponse>('banners/web', {
       signal,
       params: { page: 1, limit: 20 },
+      next: typeof window === 'undefined' ? { revalidate: 60 } : undefined,
     });
 
     return [...(response?.data ?? [])]

@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useToast } from '@/components/providers/ToastProvider';
 import {
   fetchCurrentProfile,
   loginCustomer,
@@ -41,7 +42,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  // Keep access token strictly in React memory (never localStorage/sessionStorage).
+  const { showToast } = useToast();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [token, setToken] = useState<string | null>(null);
@@ -88,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           syncGuestCartToServer(nextToken),
         ]);
       } catch {
-        // Keep login flow resilient if sync fails.
+        void 0;
       }
 
       await Promise.allSettled([
@@ -113,12 +114,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const session = await loginCustomer(payload);
         await setAuthenticatedSession(session.user, session.accessToken);
+        showToast({
+          title: 'Signed In',
+          message: `Welcome back, ${session.user.fullName.split(' ')[0] || 'Trekker'}!`,
+          variant: 'success',
+        });
         return session.user;
       } finally {
         setIsLoading(false);
       }
     },
-    [setAuthenticatedSession]
+    [setAuthenticatedSession, showToast]
   );
 
   const signup = useCallback(
@@ -128,14 +134,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const result = await signupCustomer(payload);
         if (result.accessToken) {
           await setAuthenticatedSession(result.user, result.accessToken);
+          showToast({
+            title: 'Account Created',
+            message: 'Welcome to Universal Camper! Your account is ready.',
+            variant: 'success',
+          });
           return { message: result.message, signedIn: true };
         }
+        showToast({
+          title: 'Account Created',
+          message: result.message || 'Account created! Please sign in.',
+          variant: 'success',
+        });
         return { message: result.message, signedIn: false };
       } finally {
         setIsLoading(false);
       }
     },
-    [setAuthenticatedSession]
+    [setAuthenticatedSession, showToast]
   );
 
   const updateProfile = useCallback(
@@ -145,9 +161,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const updated = await updateCustomerProfile(payload, token);
       setUser((prev) => ({ ...(prev ?? updated), ...updated }));
+      showToast({
+        title: 'Profile Updated',
+        message: 'Your profile changes have been saved.',
+        variant: 'success',
+      });
       return updated;
     },
-    [token]
+    [token, showToast]
   );
 
   const logout = useCallback(async () => {
@@ -160,7 +181,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.invalidateQueries({ queryKey: ['wishlist'] }),
       queryClient.invalidateQueries({ queryKey: ['cart'] }),
     ]);
-  }, [token, queryClient]);
+    showToast({
+      title: 'Signed Out',
+      message: 'You have been signed out safely.',
+      variant: 'info',
+    });
+  }, [token, queryClient, showToast]);
 
   return (
     <AuthContext.Provider

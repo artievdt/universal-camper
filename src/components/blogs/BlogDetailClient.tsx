@@ -16,6 +16,7 @@ import {
   UserRound,
 } from 'lucide-react';
 
+import { SafeImage } from '@/components/common/SafeImage';
 import { fetchBlogBySlug } from '@/lib/services/blog.service';
 import type { BlogArticle, Trek } from '@/types/domain';
 import { TrekCard } from '@/components/treks/TrekCard';
@@ -122,13 +123,14 @@ export function BlogDetailClient({ slug, initialArticle, relatedTreks }: BlogDet
         </div>
       </header>
 
-      {/* Main cover image */}
       <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
         <div className="group relative h-[280px] overflow-hidden rounded-2xl bg-surface sm:h-[420px] lg:h-[560px]">
-          <img
+          <SafeImage
             src={article.coverImage}
             alt={article.imageAlt}
-            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.02]"
+            priority
+            sizes="100vw"
+            className="object-cover transition-transform duration-700 group-hover:scale-[1.02]"
           />
 
           <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/5 to-transparent" />

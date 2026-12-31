@@ -4,14 +4,11 @@ export const getImageSrc = (image?: string | null): string => {
   const src = image.trim();
   if (!src) return '';
 
-  // Backend sometimes prefixes base64 data URIs with its storage domain.
   const dataUriIndex = src.indexOf('data:image/');
   if (dataUriIndex !== -1) {
-    const uri = src.slice(dataUriIndex);
-    return uri;
+    return src.slice(dataUriIndex);
   }
 
-  // Raw base64 image string.
   if (src.startsWith('/9j/')) {
     return `data:image/jpeg;base64,${src}`;
   }
@@ -25,7 +22,6 @@ export const getImageSrc = (image?: string | null): string => {
     return `data:image/jpeg;base64,${src}`;
   }
 
-  // Safe HTTP/HTTPS or relative local asset path.
   if (src.startsWith('https://') || src.startsWith('http://') || src.startsWith('/')) {
     return src;
   }
@@ -35,6 +31,21 @@ export const getImageSrc = (image?: string | null): string => {
 
 export function isDataUri(src: string): boolean {
   return src.startsWith('data:image/');
+}
+
+export function isProxiedStorageUrl(src: string): boolean {
+  if (!src || isDataUri(src)) return false;
+  if (src.startsWith('/')) return true;
+  try {
+    const parsed = new URL(src);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === 'api-universal.evdtechnology.com' &&
+      parsed.pathname.startsWith('/storage/')
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function hasImageExtension(url: string): boolean {

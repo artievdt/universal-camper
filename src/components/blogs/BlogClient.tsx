@@ -4,6 +4,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { ArrowRight, BookOpen } from 'lucide-react';
 import { InfiniteScrollSentinel } from '@/components/common/InfiniteScrollSentinel';
+import { SafeImage } from '@/components/common/SafeImage';
 import { fetchBlogsPaginated } from '@/lib/services/blog.service';
 import type { BlogArticle } from '@/types/domain';
 
@@ -68,13 +69,12 @@ export function BlogsClient({ initialBlogs }: BlogsClientProps) {
                 key={post.id}
                 className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface transition hover:border-primary/40"
               >
-                <Link href={`/blogs/${post.slug}`} className="aspect-[16/10] overflow-hidden bg-surface-muted">
-                  <img
+                <Link href={`/blogs/${post.slug}`} className="relative aspect-[16/10] overflow-hidden bg-surface-muted">
+                  <SafeImage
                     src={post.coverImage || FALLBACK_IMG}
                     alt={post.imageAlt || post.title}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    loading="lazy"
+                    sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    className="object-cover transition duration-500 group-hover:scale-105"
                   />
                 </Link>
 
