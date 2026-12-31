@@ -1,0 +1,6 @@
+{
+  "name": "Universal Camper",
+  "description": "Guided Himalayan treks, high-altitude expeditions, and sustainable outdoor adventures across Uttarakhand, Himachal Pradesh, Kashmir, West Bengal, and Nepal since 2018.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
